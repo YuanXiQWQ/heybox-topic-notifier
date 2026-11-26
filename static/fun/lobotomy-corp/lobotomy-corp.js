@@ -1041,7 +1041,7 @@ function prepareLobotomyCorpDisplayName(value) {
   const isPiano = abnormalityMatch?.canonicalId === pianoId;
   const pianoPhase = isPiano ? piano.phase() : undefined;
   const alert = matchingLobotomyCorpAlert(value) ??
-      ((abnormalityMatch?.abnormality.canBreach || (isPiano && piano.playingWork())) &&
+      ((abnormalityMatch?.abnormality.canBreach || (isPiano && pianoPhase !== 'escape' && pianoBreachesOnSubmission())) &&
       !lobotomyCorpBreachedAbnormalitiesThisDay.has(
           abnormalityMatch.canonicalId,
       )
@@ -1105,7 +1105,10 @@ function prepareLobotomyCorpDisplayName(value) {
     });
   }
   if (isPiano) {
-    if (pianoPhase !== 'escape' && !piano.playingWork()) pianoSounds.forEach(prepareSpecialAudio);
+    if (pianoPhase !== 'escape' && !piano.playingWork()) {
+      const sounds = activeLobotomyCorpAlert?.visualAlert ? pianoSounds.slice(1) : pianoSounds;
+      sounds.forEach(prepareSpecialAudio);
+    }
   } else if (abnormalityMatch) {
     const performance = breachPerformances.get(abnormalityMatch.canonicalId);
     if (!lobotomyCorpBreachedAbnormalitiesThisDay.has(abnormalityMatch.canonicalId) ||
@@ -1360,25 +1363,28 @@ function activateLobotomyCorpDirectTrumpet(candidate, preparedMedia) {
       startedAt: Date.now(),
       visualAlert: candidate,
     });
-    releasePianoOnAlertRise(0);
+    releaseWorkingPianoDuringAlert();
     return lifecycle;
   }
   if (candidate.level <= current.musicLevel()) {
     preparedMedia?.dispose?.();
     return Promise.resolve(true);
   }
-  const previousLevel = current.visualAlert?.level ?? 0;
   const lifecycle = current.takeOverMusic(candidate, 'direct', preparedMedia);
-  releasePianoOnAlertRise(previousLevel);
+  releaseWorkingPianoDuringAlert();
   return lifecycle;
 }
 
 /**
- * HUD 真正升档时将正在播放的工作曲切入出逃，沿用同一天的 WAW 结算。
- * @param {number} previousLevel 更新前显示的警报等级，零表示没有警报。
+ * @return {boolean} 当前有警报或第一乐章正在播放，手动保存应触发出逃。
  */
-function releasePianoOnAlertRise(previousLevel) {
-  if ((activeLobotomyCorpAlert?.visualAlert?.level ?? 0) > previousLevel && piano.playingWork()) {
+function pianoBreachesOnSubmission() {
+  return Boolean(activeLobotomyCorpAlert?.visualAlert) || piano.playingWork();
+}
+
+/** 警报与工作状态同时存在时，按通用出逃规则结算月光女神。 */
+function releaseWorkingPianoDuringAlert() {
+  if (activeLobotomyCorpAlert?.visualAlert && piano.phase() === 'work') {
     void handleLobotomyCorpAbnormalitySubmitted(pianoId);
   }
 }
@@ -1461,7 +1467,6 @@ function setLobotomyCorpDangerScore(dangerScore, preparedMedia, options = {}) {
     );
   }
 
-  const previousLevel = activeLobotomyCorpAlert?.visualAlert?.level ?? 0;
   lobotomyCorpDangerScore = dangerScore;
   syncLobotomyCorpDangerMusicHighWater(dangerScore);
   if (dangerScore > 0) {
@@ -1477,7 +1482,7 @@ function setLobotomyCorpDangerScore(dangerScore, preparedMedia, options = {}) {
   const lifecycle = reconcileLobotomyCorpDangerAlert(preparedMedia, {
     suppressMusic: options.suppressMusic === true,
   });
-  releasePianoOnAlertRise(previousLevel);
+  releaseWorkingPianoDuringAlert();
   return lifecycle;
 }
 
@@ -1690,7 +1695,7 @@ function startLobotomyCorpWhiteNight(options) {
 /**
  * 处理手动提交或自动释放的异想体。
  *
- * 月光女神只在工作曲播放期间响应手动出逃；自动释放可直接出逃。
+ * 有警报或工作曲正在播放时，手动保存月光女神会触发出逃；自动释放可直接出逃。
  * 手动保存可以重演已谢幕的乐团。
  *
  * @param {string} value 已保存的显示名称或自动释放的异想体编号。
@@ -1747,7 +1752,7 @@ function handleLobotomyCorpAbnormalitySubmitted(value, preparedMedia, source = '
       preparedMedia?.dispose?.();
       return Promise.resolve(true);
     }
-    if (source === 'display-name' && !piano.playingWork()) {
+    if (source === 'display-name' && !pianoBreachesOnSubmission()) {
       piano.work(preparedMedia);
       preparedMedia?.dispose?.();
       return Promise.resolve(true);
@@ -3910,11 +3915,12 @@ const lobotomyCorpOrchestra = createSilentOrchestraEvent({
 /** 月光女神使用独立音轨，并共享整日重启入口。 */
 const piano = createPianoEvent({
   assetRoot: lobotomyCorpAssetRoot,
-  /** 随演奏阶段挂载或释放整日重启入口。 */
+  /** 随演奏阶段同步公共重启入口，跨页恢复工作时也响应当前警报。 */
   changed() {
     if (piano.isActive()) {
       ensureLobotomyCorpDayCoordinator();
       mountLobotomyCorpRestartButton();
+      releaseWorkingPianoDuringAlert();
     } else finishLobotomyCorpRestartButtonIfUnused();
   },
 });
