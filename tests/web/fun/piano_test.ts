@@ -1,4 +1,4 @@
-/** @file 月光女神输入轮次、警报跨档、并发和原声资源回归。 */
+/** @file 月光女神的手动输入、工作中响起警报、并发出逃与原声资源回归。 */
 import { assert, assertEquals } from "@std/assert";
 import { installLobotomyCorpAlertHarness } from "./test_harness.ts";
 import { findAllByClass, flushMicrotasks, requireByClass } from "./event_test_helpers.ts";
@@ -11,8 +11,8 @@ import {
 for (
   const trigger of [
     "工作中输入",
-    "警报从零升档",
-    "一级直升三级",
+    "工作中响起一级危急警报",
+    "工作中直接响起四级警报",
   ] as const
 ) {
   Deno.test(`月光女神：${trigger}，收琴后可开始下一轮`, async () => {
@@ -20,8 +20,6 @@ for (
     try {
       await h.reload();
       const api = h.api();
-      const initial = trigger === "一级直升三级" ? 15 : 0;
-      if (initial) void api.setDangerScore(initial);
       const cancelled = api.prepareDisplayName(pianoId);
       cancelled.dispose();
       await api.prepareDisplayName(pianoId).commit();
@@ -31,19 +29,19 @@ for (
       const escape = h.AudioMock.items.findLast((a) =>
         a.src.endsWith(pianoSounds[1])
       )!;
-      assertEquals(api.getDangerScore(), initial);
+      assertEquals(api.getDangerScore(), 0);
       assert(!work.loop && !work.muted);
       const warmCount = escape.playCount;
       const pauses = work.pauseCount;
-      await api.setDangerScore(initial + 1);
+      await api.setDangerScore(1);
       assertEquals(escape.playCount, warmCount);
-      let beforeBreach = initial + 1;
+      let beforeBreach = 1;
       if (trigger === "工作中输入") {
         void api.prepareDisplayName(pianoId).commit();
-      } else {
-        beforeBreach = initial ? 80 : 10;
+      } else if (trigger === "工作中响起一级危急警报") {
+        beforeBreach = 10;
         void api.setDangerScore(beforeBreach);
-      }
+      } else void api.activate("fourth trumpet");
       await flushMicrotasks();
       const third = h.AudioMock.items.findLast((a) =>
         a.src.endsWith(pianoSounds[1])
@@ -67,12 +65,8 @@ for (
       h.setNow(96500);
       h.pendingTimer(20)!.callback();
       await api.prepareDisplayName(pianoId).commit();
-      assert(
-        h.AudioMock.items.findLast((a) => a.src.endsWith(pianoSounds[0])) !==
-          work,
-      );
-      await api.prepareDisplayName(pianoId).commit();
       assert(h.pendingTimer(95000));
+      assert(h.AudioMock.items.findLast((a) => a.src.endsWith(pianoSounds[1])) !== third);
       assertEquals(api.getDangerScore(), beforeBreach + 12);
       const restarted = api.restartDay();
       h.pendingTimer(550)?.callback();
@@ -132,23 +126,28 @@ Deno.test("月光女神：原作音轨支持完整及分段读取", async () => 
   }
 });
 
-Deno.test("月光女神：警报降档或仅音乐升级时继续第一乐章", async () => {
-  const h = installLobotomyCorpAlertHarness();
-  try {
-    await h.reload();
-    const api = h.api();
-    void api.setDangerScore(60);
-    await api.prepareDisplayName(pianoId).commit();
-    await api.setDangerScore(20);
-    void api.activate("third trumpet");
-    assertEquals(h.pendingTimer(95000), undefined);
-    assertEquals(api.getDangerScore(), 20);
-    void api.setDangerScore(51);
-    assert(h.pendingTimer(95000));
-  } finally {
-    h.restore();
-  }
-});
+for (const alert of [10, 50, 80, "fourth trumpet"] as const) {
+  Deno.test(`月光女神：已有警报 ${alert} 时首次保存直接出逃`, async () => {
+    const h = installLobotomyCorpAlertHarness();
+    try {
+      await h.reload();
+      const api = h.api();
+      if (typeof alert === "number") void api.setDangerScore(alert);
+      else void api.activate(alert);
+      const before = api.getDangerScore();
+      const submission = api.prepareDisplayName(pianoId);
+      assertEquals(h.pendingTimer(95000), undefined);
+      void submission.commit();
+      assert(h.pendingTimer(95000));
+      assertEquals(api.getDangerScore(), before + 60 / 11);
+      assert(!h.AudioMock.items.some((a) => a.src.endsWith(pianoSounds[0])));
+      const third = h.AudioMock.items.findLast((a) => a.src.endsWith(pianoSounds[1]))!;
+      assert(third.loop && !third.muted && !third.paused);
+    } finally {
+      h.restore();
+    }
+  });
+}
 
 Deno.test("月光女神：沉默乐团出逃引发升档，两场同时运行并各计一次分", async () => {
   const h = installLobotomyCorpAlertHarness({ pollingIntervalValue: "5" });
