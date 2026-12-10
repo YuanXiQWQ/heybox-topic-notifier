@@ -153,21 +153,22 @@ Deno.test("priority order, midnight and annual wrap preserve defaults and occurr
 });
 
 Deno.test("timezone follows local civil hours through daylight-saving changes", () => {
+  // 使用已发生的历史转换日，避免未来时区政策变化影响重复小时断言。
   const polling = {
     ...defaultAppSettingsFromEnv().polling,
     schedule: schedule(row("01:00", "01:59")),
   };
   polling.schedule.timeZone = "America/Vancouver";
   assertNotEquals(
-    resolvePolling(polling, new Date("2026-11-01T08:30Z")).key,
+    resolvePolling(polling, new Date("2025-11-02T08:30Z")).key,
     "default",
   );
   assertEquals(
-    resolvePolling(polling, new Date("2026-11-01T08:30Z")).key,
-    resolvePolling(polling, new Date("2026-11-01T09:30Z")).key,
+    resolvePolling(polling, new Date("2025-11-02T08:30Z")).key,
+    resolvePolling(polling, new Date("2025-11-02T09:30Z")).key,
   );
   assertEquals(
-    resolvePolling(polling, new Date("2026-11-01T10:00Z")).key,
+    resolvePolling(polling, new Date("2025-11-02T10:00Z")).key,
     "default",
   );
 });
@@ -455,17 +456,17 @@ Deno.test("window length follows real dates, leap days, short lunar months and d
   assertEquals(rowInactive(lunarMonth, new Date("2023-02-01T12:00Z")), true);
   assertEquals(rowInactive(lunarMonth, new Date("2025-02-15T12:00Z")), false);
   assertEquals(
-    pollingWindowMs(row(), new Date("2026-03-08T12:00Z"), "America/Vancouver"),
+    pollingWindowMs(row(), new Date("2025-03-09T12:00Z"), "America/Vancouver"),
     23 * 3600000,
   );
   assertEquals(
-    pollingWindowMs(row(), new Date("2026-11-01T12:00Z"), "America/Vancouver"),
+    pollingWindowMs(row(), new Date("2025-11-02T12:00Z"), "America/Vancouver"),
     25 * 3600000,
   );
   assertEquals(
     pollingWindowMs(
       row("01:00", "01:59"),
-      new Date("2026-11-01T09:30Z"),
+      new Date("2025-11-02T09:30Z"),
       "America/Vancouver",
     ),
     2 * 3600000,
@@ -473,7 +474,7 @@ Deno.test("window length follows real dates, leap days, short lunar months and d
   assertEquals(
     pollingWindowMs(
       row("02:00", "03:00"),
-      new Date("2026-03-08T10:00Z"),
+      new Date("2025-03-09T10:00Z"),
       "America/Vancouver",
     ),
     60000,
