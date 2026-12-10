@@ -88,6 +88,7 @@ export function createHeyboxTopicSource(
   const dw = config.dw ?? "393";
   const fetchFn = config.fetchFn ?? fetch;
   let detailBlockedUntil = 0;
+  let listBlockedUntil = 0;
   const heyboxId = native1149
     ? (config.heyboxId || "-1")
     : (config.heyboxId ?? "");
@@ -98,6 +99,18 @@ export function createHeyboxTopicSource(
       "Safari/537.36 ApiMaxJia/1.0";
 
   return {
+    /**
+     * 返回列表接口的独立冷却，所有话题共享同一固定身份的限制状态。
+     * @return {number} 剩余冷却秒数。
+     */
+    listRetryAfter(): number {
+      return Math.max(
+        0,
+        Math.ceil(
+          (listBlockedUntil - (config.now?.() ?? new Date()).getTime()) / 1000,
+        ),
+      );
+    },
     /**
      * 返回整个详情来源的冷却时间，供独立出口向调用方传递退避状态。
      * @return {number} 剩余秒数。
@@ -122,7 +135,7 @@ export function createHeyboxTopicSource(
     },
 
     /**
-     * 在十秒请求期限内拉取指定话题的最新帖子列表。
+     * 在十秒请求期限内拉取列表；验证、限流和网络故障按来源冷却，不返回伪空列表。
      *
      * @param {string} topicId 小黑盒话题 ID。
      * @param {TopicListOptions} options 列表拉取选项。
@@ -132,48 +145,78 @@ export function createHeyboxTopicSource(
       topicId: string,
       options: TopicListOptions,
     ): Promise<TopicPost[]> {
-      const limit = normalizeLimit(options.limit);
-      const requestLimit = options.sort === "publishTime"
-        ? Math.max(limit, 30)
-        : limit;
-      const url = new URL(topicFeedsPath, apiBaseUrl);
-      const params: Record<string, string> = {
-        ...await signedRequestParams(topicFeedsPath),
-        limit: String(requestLimit),
-        offset: "0",
-        topic_id: topicId,
-      };
-
-      const sortFilter = heyboxSortFilter(options.sort);
-      if (sortFilter) {
-        params.sort_filter = sortFilter;
+      if ((config.now?.() ?? new Date()).getTime() < listBlockedUntil) {
+        throw new Error("Heybox topic feed cooling down");
       }
+      try {
+        const limit = normalizeLimit(options.limit);
+        const requestLimit = options.sort === "publishTime"
+          ? Math.max(limit, 30)
+          : limit;
+        const url = new URL(topicFeedsPath, apiBaseUrl);
+        const params: Record<string, string> = {
+          ...await signedRequestParams(topicFeedsPath),
+          limit: String(requestLimit),
+          offset: "0",
+          topic_id: topicId,
+        };
 
-      for (const [key, value] of Object.entries(params)) {
-        url.searchParams.set(key, value);
-      }
+        const sortFilter = heyboxSortFilter(options.sort);
+        if (sortFilter) {
+          params.sort_filter = sortFilter;
+        }
 
-      const response = await fetchFn(url, {
-        signal: AbortSignal.timeout(10000),
-        headers: {
-          accept: "application/json,text/plain,*/*",
-          referer: "http://api.maxjia.com/",
-          "user-agent": userAgent,
-          ...(config.cookie ? { cookie: config.cookie } : {}),
-        },
-      });
+        for (const [key, value] of Object.entries(params)) {
+          url.searchParams.set(key, value);
+        }
 
-      if (!response.ok) {
-        throw new Error(
-          `Heybox topic feed request failed with HTTP ${response.status}`,
+        const response = await fetchFn(url, {
+          signal: AbortSignal.timeout(10000),
+          headers: {
+            accept: "application/json,text/plain,*/*",
+            referer: "http://api.maxjia.com/",
+            "user-agent": userAgent,
+            ...(config.cookie ? { cookie: config.cookie } : {}),
+          },
+        });
+
+        if (!response.ok) {
+          await response.body?.cancel();
+          if (response.status === 429) {
+            listBlockedUntil = Math.max(
+              listBlockedUntil,
+              (config.now?.() ?? new Date()).getTime() +
+                detailRestrictionCooldownMs,
+            );
+          }
+          throw new Error(
+            `Heybox topic feed request failed with HTTP ${response.status}`,
+          );
+        }
+
+        const payload = await response.json();
+        if (
+          asRecord(payload).status === "show_captcha" ||
+          (asRecord(payload).status === "failed" &&
+            String(asRecord(payload).msg).includes("频繁"))
+        ) {
+          listBlockedUntil = Math.max(
+            listBlockedUntil,
+            (config.now?.() ?? new Date()).getTime() +
+              detailRestrictionCooldownMs,
+          );
+        }
+        assertHeyboxOk(payload);
+        assertRequestedSortApplied(payload, options.sort);
+        const posts = parseHeyboxTopicPosts(payload, topicId);
+        return orderPosts(posts, options.sort).slice(0, limit);
+      } catch (error) {
+        listBlockedUntil = Math.max(
+          listBlockedUntil,
+          (config.now?.() ?? new Date()).getTime() + 60000,
         );
+        throw error;
       }
-
-      const payload = await response.json();
-      assertHeyboxOk(payload);
-      assertRequestedSortApplied(payload, options.sort);
-      const posts = parseHeyboxTopicPosts(payload, topicId);
-      return orderPosts(posts, options.sort).slice(0, limit);
     },
   };
 
