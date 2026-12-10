@@ -1,0 +1,36 @@
+# 私有取数入口只监听回环，凭据与固定列表身份放在 root 可读的独立环境文件。
+[Unit]
+Description=Heybox Private Source Relay
+After=network-online.target heybox-sdk-details.service
+Wants=network-online.target heybox-sdk-details.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=heybox-source
+Group=heybox-source
+WorkingDirectory=/opt/heybox-source-relay/current
+EnvironmentFile=/etc/heybox-topic-notifier/native-details.env
+EnvironmentFile=/etc/heybox-topic-notifier/source-relay.env
+Environment=DENO_DIR=/var/cache/heybox-source-relay
+Environment=HOME=/var/lib/heybox-source-relay
+Environment=HEYBOX_SOURCE_STATE_DIR=/var/lib/heybox-source-relay
+ExecStart=/usr/local/bin/deno run --cached-only --frozen --allow-net=api.xiaoheihe.cn,127.0.0.1:8788,127.0.0.1:8790 --allow-env=HEYBOX_SOURCE_RELAY_TOKEN,HEYBOX_GUEST_DETAIL_TOKEN,HEYBOX_DEVICE_ID,HEYBOX_SOURCE_STATE_DIR --allow-read=/var/lib/heybox-source-relay --allow-write=/var/lib/heybox-source-relay src/source_relay.ts
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=75
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/cache/heybox-source-relay /var/lib/heybox-source-relay
+MemoryMax=192M
+CPUQuota=50%
+TasksMax=64
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,28 @@
+# 主站主动建立点对点转发；配置文件固定远端、主机密钥和本机回环监听，不依赖管理电脑。
+[Unit]
+Description=Heybox Private Source Tunnel
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=heybox-source-tunnel
+Group=heybox-source-tunnel
+ExecStart=/usr/bin/ssh -F /etc/heybox-source-tunnel/config -N heybox-source
+Restart=always
+RestartSec=10
+TimeoutStopSec=15
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryMax=64M
+TasksMax=16
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

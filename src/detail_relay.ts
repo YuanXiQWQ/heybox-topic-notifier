@@ -1,4 +1,4 @@
-/** @file 启动独立详情取数出口，仅加载签名与抓取模块，不启动数据库、网页或定时任务。 */
+/** @file 启动独立列表与详情备用出口，仅加载抓取模块，不启动数据库、网页或定时任务。 */
 import { createDetailRelayHandler } from "./services/heybox_detail_relay.ts";
 import { createHeyboxTopicSource } from "./services/heybox_topic_source.ts";
 import { requireHeyboxDeviceId } from "./services/heybox_device_identity.ts";
@@ -15,4 +15,4 @@ const source = createHeyboxTopicSource({
     ? signatureMode
     : undefined,
 });
-Deno.serve(createDetailRelayHandler({ token, source }));
+Deno.serve(createDetailRelayHandler({ token, source, lists: true }));
