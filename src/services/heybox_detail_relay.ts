@@ -1,6 +1,10 @@
 /** @file 在独立出口读取小黑盒详情，限定请求目标并去重；不持有账号数据库或通知凭据。 */
 import type { TopicPost } from "../models.ts";
 import type { TopicSource } from "./topic_source.ts";
+import {
+  requireTopicListPosts,
+  requireTopicListRequest,
+} from "./heybox_list_protocol.ts";
 
 /** 仅接受帖子标识，禁止把中继变成任意 URL 代理。 */
 const postIdPattern = /^[a-zA-Z0-9_-]{1,128}$/;
@@ -28,7 +32,7 @@ export type DetailRelayConfig = {
  * @param {number} limit 最大字节数。
  * @return {Promise<string>} UTF-8 正文。
  */
-async function readLimited(
+export async function readLimited(
   body: ReadableStream<Uint8Array> | null,
   limit: number,
 ): Promise<string> {
@@ -118,15 +122,11 @@ export function cachedDetails(
 }
 
 /**
- * 保留原列表来源，将详情访问交给固定的 HTTPS 出口或显式启用的本机回环服务。
- * @param {TopicSource} source 话题列表来源。
- * @param {DetailRelayConfig} config 独立出口与请求依赖。
- * @return {TopicSource} 共享详情缓存的数据源。
+ * 检查中继地址和鉴权，不允许明文跨主机传输、URL 凭据或查询参数。
+ * @param {DetailRelayConfig} config 出口配置。
+ * @return {URL} 已校验的固定接口地址。
  */
-export function withDetailRelay(
-  source: TopicSource,
-  config: DetailRelayConfig,
-): TopicSource {
+export function requireDetailRelayEndpoint(config: DetailRelayConfig): URL {
   const endpoint = new URL(config.url);
   if (
     (config.local
@@ -137,6 +137,20 @@ export function withDetailRelay(
   ) {
     throw new Error("Invalid detail relay configuration");
   }
+  return endpoint;
+}
+
+/**
+ * 保留原列表来源，将详情访问交给固定的 HTTPS 出口或显式启用的本机回环服务。
+ * @param {TopicSource} source 话题列表来源。
+ * @param {DetailRelayConfig} config 独立出口与请求依赖。
+ * @return {TopicSource} 共享详情缓存的数据源。
+ */
+export function withDetailRelay(
+  source: TopicSource,
+  config: DetailRelayConfig,
+): TopicSource {
+  const endpoint = requireDetailRelayEndpoint(config);
   const fetchFn = config.fetchFn ?? fetch;
   const now = config.now ?? Date.now;
   const requestLimit = config.requestsPerMinute;
@@ -267,6 +281,7 @@ export function withDetailRelay(
     }
   }, now);
   return {
+    listRetryAfter: source.listRetryAfter,
     /**
      * 返回备用出口的独立冷却状态，供主服务避开已受限的出口。
      * @return {number} 剩余冷却秒数。
@@ -318,12 +333,17 @@ export function withDetailRelay(
 }
 
 /**
- * 创建仅接受固定帖子查询的鉴权中继；不接受任意目标地址或上游 Cookie。
- * @param {{token: string; source: Partial<TopicSource>; now?: () => number}} options 独立密钥、详情来源和时钟；不要求话题列表能力。
+ * 创建固定帖子查询的鉴权中继；可显式开启列表协议，不接受任意地址或上游 Cookie。
+ * @param {{token: string; source: Partial<TopicSource>; now?: () => number; lists?: boolean}} options 独立密钥、来源和时钟；开启列表时必须提供列表能力。
  * @return {(request: Request) => Promise<Response>} HTTP 请求处理函数。
  */
 export function createDetailRelayHandler(
-  options: { token: string; source: Partial<TopicSource>; now?: () => number },
+  options: {
+    token: string;
+    source: Partial<TopicSource>;
+    now?: () => number;
+    lists?: boolean;
+  },
 ) {
   if (options.token.length < 32) {
     throw new Error("Detail relay token must contain at least 32 characters");
@@ -331,6 +351,11 @@ export function createDetailRelayHandler(
   if (!options.source.getPostDetails) {
     throw new Error("Detail relay requires a detail source");
   }
+  if (options.lists && !options.source.listLatestPosts) {
+    throw new Error("List relay requires a list source");
+  }
+  let listsPending = 0;
+  let listQueue: Promise<void> = Promise.resolve();
   const encoder = new TextEncoder();
   const expected = crypto.subtle.digest(
     "SHA-256",
@@ -359,7 +384,8 @@ export function createDetailRelayHandler(
     if (request.method === "GET" && path === "/healthz") {
       return Response.json({ ok: true });
     }
-    if (request.method !== "POST" || path !== "/v1/details") {
+    const isList = options.lists === true && path === "/v1/lists";
+    if (request.method !== "POST" || (path !== "/v1/details" && !isList)) {
       return new Response("Not found", { status: 404 });
     }
     const authorization = request.headers.get("authorization") ?? "";
@@ -375,6 +401,56 @@ export function createDetailRelayHandler(
       difference |= actual[index] ^ wanted[index];
     }
     if (difference !== 0) return new Response("Unauthorized", { status: 401 });
+    if (isList) {
+      let query;
+      try {
+        query = requireTopicListRequest(
+          JSON.parse(await readLimited(request.body, 1024)),
+        );
+      } catch {
+        return new Response("Invalid request", { status: 400 });
+      }
+      if (listsPending >= 8) {
+        return new Response("List relay busy", { status: 503 });
+      }
+      listsPending++;
+      const result = listQueue.then(async () => {
+        if ((options.source.listRetryAfter?.() ?? 0) > 0) {
+          throw new Error("List source cooling down");
+        }
+        return requireTopicListPosts(
+          await options.source.listLatestPosts!(query.topicId, query),
+          query.limit,
+        );
+      });
+      listQueue = result.then(() => {}, () => {});
+      try {
+        const body = JSON.stringify({ posts: await result });
+        if (encoder.encode(body).length > maxResponseBytes) {
+          return new Response("Response too large", { status: 502 });
+        }
+        return new Response(body, {
+          headers: {
+            "content-type": "application/json",
+            "cache-control": "no-store",
+          },
+        });
+      } catch {
+        const seconds = options.source.listRetryAfter?.() ?? 60;
+        return new Response("Upstream lists unavailable", {
+          status: 503,
+          headers: {
+            "retry-after": String(
+              Number.isFinite(seconds)
+                ? Math.min(900, Math.max(60, Math.ceil(seconds)))
+                : 900,
+            ),
+          },
+        });
+      } finally {
+        listsPending--;
+      }
+    }
     let id: string;
     try {
       const payload = JSON.parse(await readLimited(request.body, 1024));

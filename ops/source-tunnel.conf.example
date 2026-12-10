@@ -1,0 +1,19 @@
+# 复制为 /etc/heybox-source-tunnel/config，替换固定地址并预先核对远端主机公钥。
+Host heybox-source
+    HostName HANGZHOU_ECS_IP
+    User heybox-relay
+    Port 22
+    IdentityFile /var/lib/heybox-source-tunnel/id_ed25519
+    UserKnownHostsFile /etc/heybox-source-tunnel/known_hosts
+    StrictHostKeyChecking yes
+    IdentitiesOnly yes
+    BatchMode yes
+    PasswordAuthentication no
+    KbdInteractiveAuthentication no
+    ForwardAgent no
+    RequestTTY no
+    ExitOnForwardFailure yes
+    ConnectTimeout 10
+    ServerAliveInterval 15
+    ServerAliveCountMax 3
+    LocalForward 127.0.0.1:8790 127.0.0.1:8790

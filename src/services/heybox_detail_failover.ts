@@ -1,4 +1,4 @@
-/** @file 按 Oracle 优先、Deno 备用调度详情请求，共享额度并分别冷却故障出口。 */
+/** @file 按配置顺序调度详情请求，所有出口共享额度并分别冷却。 */
 import type { TopicPost } from "../models.ts";
 import type { TopicSource } from "./topic_source.ts";
 import { cachedDetails } from "./heybox_detail_relay.ts";
@@ -8,10 +8,13 @@ const requestWindowMs = 60000;
 /** 单个出口失败后的最长重试间隔。 */
 const maxCooldownMs = 15 * 60000;
 
-/** 详情出口的独立故障状态，所有账号共享同一实例。 */
-type DetailRoute = {
-  name: "oracle" | "deno";
+/** 固定出口标识与取数来源，不接受动态目标地址。 */
+export type NamedTopicSource = {
+  name: string;
   source: TopicSource;
+};
+/** 详情出口的独立故障状态，所有账号共享同一实例。 */
+type DetailRoute = NamedTopicSource & {
   retryAt: number;
   failures: number;
 };
@@ -28,20 +31,42 @@ export function withDetailFailover(
   backup: TopicSource | undefined,
   options: { requestsPerMinute?: number; now?: () => number } = {},
 ): TopicSource {
+  return withOrderedDetailFailover([
+    { name: "oracle", source: primary },
+    ...(backup ? [{ name: "deno" as const, source: backup }] : []),
+  ], options);
+}
+
+/**
+ * 为有序出口建立单一缓存、串行队列与共享预算，避免嵌套回退重复计算请求。
+ * @param {NamedTopicSource[]} configured 按优先级排列的独立来源，名称不可重复。
+ * @param {{requestsPerMinute?: number; now?: () => number}} options 所有出口合计的预算与时钟。
+ * @return {TopicSource} 列表沿用首选来源、详情按优先级回退的数据源。
+ */
+export function withOrderedDetailFailover(
+  configured: NamedTopicSource[],
+  options: { requestsPerMinute?: number; now?: () => number } = {},
+): TopicSource {
   const limit = options.requestsPerMinute ?? 3;
   if (!Number.isInteger(limit) || limit < 1 || limit > 60) {
     throw new Error("Invalid detail request budget");
   }
-  if (!primary.getPostDetails || (backup && !backup.getPostDetails)) {
+  if (
+    !configured.length || configured.length > 3 ||
+    new Set(configured.map((route) => route.name)).size !== configured.length ||
+    configured.some((route) =>
+      !/^[a-z][a-z0-9_-]{0,31}$/.test(route.name) ||
+      !route.source.getPostDetails
+    )
+  ) {
     throw new Error("Configured detail routes must support post details");
   }
   const now = options.now ?? Date.now;
-  const routes: DetailRoute[] = [
-    { name: "oracle", source: primary, retryAt: 0, failures: 0 },
-  ];
-  if (backup) {
-    routes.push({ name: "deno", source: backup, retryAt: 0, failures: 0 });
-  }
+  const routes: DetailRoute[] = configured.map((route) => ({
+    ...route,
+    retryAt: 0,
+    failures: 0,
+  }));
   const requestTimes: number[] = [];
   let queue: Promise<void> = Promise.resolve();
 
@@ -164,7 +189,7 @@ export function withDetailFailover(
      * @return {Promise<TopicPost[]>} 列表帖子。
      */
     listLatestPosts: (id, listOptions) =>
-      primary.listLatestPosts(id, listOptions),
+      routes[0].source.listLatestPosts(id, listOptions),
     /**
      * 仅在所有已配置出口都冷却时报告来源不可用的剩余时间。
      * @return {number} 最早可重试出口的剩余秒数。
