@@ -3684,17 +3684,20 @@ tr:last-child td{
 .matching-test-action{ display: inline-flex; flex: 0 0 auto; margin-inline-start: auto; order: 2; }
 .matching-test-action[hidden]{ display: none; }
 
-.desktop-close-options{
+.desktop-close-options,
+.settings-radio-options{
   display: flex;
   flex-wrap: wrap;
   gap: 12px 24px;
 }
-.desktop-close-options label{
+.desktop-close-options label,
+.settings-radio-options label{
   display: inline-flex;
   align-items: center;
   gap: 8px;
 }
-.desktop-close-options input[type="radio"]{
+.desktop-close-options input[type="radio"],
+.settings-radio-options input[type="radio"]{
   accent-color: var(--theme-strong);
   width: 16px;
   height: 16px;
@@ -3768,7 +3771,7 @@ tr:last-child td{
 .admin-invitation dd { margin:0; font-size:14px; }
 .admin-codes { display:grid; gap:8px; margin:0; padding:16px 22px; border-block-start:1px solid var(--border-soft); color:var(--muted); font-size:14px; }
 .admin-codes textarea { inline-size:100%; color:var(--ink); background:var(--control-bg); border:1px solid var(--control-border); border-radius:6px; padding:10px; font:14px/1.5 monospace; resize:vertical; min-block-size:42px; }
-.admin-panel input[type="checkbox"] { inline-size:auto; }
+.admin-user input[type="checkbox"] { inline-size:auto; }
 @media (max-width:1000px) {
   .admin-generate { grid-template-columns:minmax(80px,1fr) minmax(220px,2fr); }
   .admin-generate button { justify-self:end; }
@@ -4165,3 +4168,67 @@ body[data-settings-panel="polling"] #settings-autosave-form > :not([data-schedul
   .profile-row > :nth-child(8) {grid-area:insert;}
 }
 [data-matching-panel] { box-sizing: border-box; min-height: 0; transition: none; }
+
+/* 管理面板的独立全站提醒，不复用待处理帖子的行与计数。 */
+.verification [hidden] {display:none!important}
+.verification-alert {
+  position: relative;
+  display: grid;
+  gap: 14px;
+  padding: 20px 22px;
+  margin-block-end: 24px;
+  border-inline-start: 4px solid var(--theme-strong);
+}
+.verification-alert > a {border-radius:inherit;color:var(--ink);text-decoration:none;line-height:1.6}
+.verification-alert > a::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.verification-alert > a:focus-visible::after {outline:2px solid var(--theme-link);outline-offset:-2px}
+.verification-alert > a:hover h2,.verification-alert > a:focus-visible h2 {color:var(--theme-link)}
+.verification-alert h2 {margin:0 0 8px;font-size:18px}
+/* 展开详情保留独立交互，卡片其余区域使用原生链接。 */
+.verification-alert summary {position:relative;z-index:1;inline-size:fit-content;cursor:pointer;font-size:14px;color:var(--muted)}
+.verification-alert dl {display:flex;flex-wrap:wrap;gap:12px 32px;margin:14px 0 0}
+.verification-alert dt {font-size:13px;color:var(--muted)}
+.verification-alert dd {font-size:15px;margin:4px 0 0;font-variant-numeric:tabular-nums}
+.verification-rules .settings-list > .settings-compact-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.verification-threshold-controls {
+  align-items: center;
+  gap: 12px;
+}
+.verification-threshold-controls input[type=number] {inline-size:5em}
+.verification-threshold-controls input:disabled {opacity:.55}
+.verification-rules .settings-list > [data-mode] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.verification-rules .form-actions {margin-top:0}
+.verification-rules .autosave-status {min-height:0}
+.verification-rules .autosave-status:not(:empty) {margin-block-start:8px}
+.verification-view {margin-block-end:22px}
+.verification-view > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 54px;
+}
+.verification-view bdi {
+  align-self: center;
+  padding: 12px 22px;
+}
+.verification-view [data-quit] {
+  width: 100%;
+  min-height: 54px;
+  border-radius: 0;
+}
+.verification-view [data-quit]:focus-visible {
+  outline: 2px solid var(--theme-link);
+  outline-offset: -2px;
+}
+.verification-view canvas {display:block;inline-size:100%;max-inline-size:960px;block-size:auto;touch-action:none;direction:ltr;margin:auto}
+.verification [role=status] {color:var(--muted);margin-block:0 14px}
+@media(max-width:640px){
+  .verification-alert {gap:12px;padding:16px}
+}

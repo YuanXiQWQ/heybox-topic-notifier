@@ -500,5 +500,16 @@
   "scheduleAbsoluteYear": "Año correspondiente de la era común",
   "scheduleChooseYear": "Selecciona primero el año correspondiente y una fecha completa",
   "schedulePaused": "Sin consultas",
-  "scheduleIntervalOutsideRange": "El intervalo es demasiado largo para realizar una consulta en este período"
+  "scheduleIntervalOutsideRange": "El intervalo es demasiado largo para realizar una consulta en este período",
+  "verificationTitle": "Alertas de verificación de publicaciones",
+  "verificationBody": "Heybox requiere verificación humana. Las fuentes alternativas tampoco recuperaron las publicaciones completas. Verifica para evitar perder coincidencias.",
+  "verificationMinutes": "Duración (minutos)",
+  "verificationRounds": "Fallos consecutivos",
+  "verificationAny": "Cualquier condición",
+  "verificationAll": "Ambas condiciones",
+  "verificationDuration": "Tiempo transcurrido",
+  "verificationStart": "Iniciar verificación",
+  "verificationEnded": "Esta alerta ha finalizado. No hace falta verificar.",
+  "verificationError": "Verificación no disponible. Comprueba el servidor o inténtalo más tarde.",
+  "verificationLoading": "Conectando con la verificación…"
 }

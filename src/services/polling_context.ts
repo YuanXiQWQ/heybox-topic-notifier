@@ -1,6 +1,7 @@
 /**
  * @file 本文件组装定时检查所需的轻量服务，在实际通知时加载通知模块。
  */
+import { createDetailMonitor } from "./detail_alert.ts";
 import { createPollScheduler } from "../crons.ts";
 import { createAppStorage } from "../storage/factory.ts";
 import { defaultAppSettingsFromEnv } from "./default_settings.ts";
@@ -28,15 +29,16 @@ export function createPollingContext(
   });
   const storage = options.cacheSchedule ? cachePollSchedule(backend) : backend;
   const matcher = createMatcher();
-  const source = createPollingTopicSource();
   const pollingNotifier = createPollingNotifier(storage);
+  const monitor = createDetailMonitor(storage, pollingNotifier);
+  const source = createPollingTopicSource(Deno.env, { monitor });
   const poller = createPoller({
     matcher,
     source,
     storage,
     notifier: pollingNotifier,
   });
-  const scheduler = createPollScheduler({ poller, storage });
+  const scheduler = createPollScheduler({ poller, storage, monitor });
   return {
     defaultSettings,
     storage,

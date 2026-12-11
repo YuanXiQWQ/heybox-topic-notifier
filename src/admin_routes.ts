@@ -1,9 +1,21 @@
 /** @file 管理员面板：邀请码管理及经过再认证的超级管理员用户操作。 */
+import {
+  alertRules,
+  controlVerification,
+  type VerificationNodes,
+  verificationNodes,
+} from "./admin_verification.ts";
+import { changeAlert, visibleIncident } from "./services/detail_alert.ts";
+import type { TopicSource } from "./services/topic_source.ts";
 import { bodyLimit } from "@hono/hono/body-limit";
 import { Hono } from "@hono/hono";
 import { hashPassword } from "./auth/password.ts";
 import { readAuthSession } from "./auth/session.ts";
-import { normalizeDisplayName, normalizeUsername, validAccountName } from "./auth/account_names.ts";
+import {
+  normalizeDisplayName,
+  normalizeUsername,
+  validAccountName,
+} from "./auth/account_names.ts";
 import { type TotpConfig, verifyEncryptedTotpCode } from "./auth/totp.ts";
 import {
   accountRole,
@@ -28,9 +40,16 @@ import { type AdminUser, renderAdmin } from "./views/admin.ts";
 /**
  * @param {Storage} storage 权威存储。
  * @param {TotpConfig} totp 验证器配置；缺失时禁止解锁。
+ * @param {TopicSource} [source] 共享取数队列。
+ * @param {VerificationNodes} [nodes] 固定验证出口。
  * @return {Hono} 管理路由，所有写操作再次在存储事务中校验身份。
  */
-export function createAdminRoutes(storage: Storage, totp?: TotpConfig) {
+export function createAdminRoutes(
+  storage: Storage,
+  totp?: TotpConfig,
+  source?: TopicSource,
+  nodes?: VerificationNodes,
+) {
   const app = new Hono<{ Variables: { account: UserAccount } }>();
   /**
    * @param {import("@hono/hono").Context} c 当前请求。
@@ -45,16 +64,21 @@ export function createAdminRoutes(storage: Storage, totp?: TotpConfig) {
   /**
    * @param {import("@hono/hono").Context} c 当前请求。
    * @param {UserAccount} account 数据库账号。
+   * @param {boolean} verification 是否仅授权验证管理。
    * @return {Promise<boolean>} 当前会话是否完成短期再认证。
    */
   async function unlocked(
     c: import("@hono/hono").Context,
     account: UserAccount,
+    verification = false,
   ): Promise<boolean> {
     const id = await grantId(c),
       grant = await storage.administration?.getTemporary(id);
     if (
-      !(totp?.secretEncryptionKey && accountRole(account) === "superadmin" &&
+      !(totp?.secretEncryptionKey &&
+        (verification
+          ? isAdministrator(account)
+          : accountRole(account) === "superadmin") &&
         grant?.binding === id &&
         grant.userId === account.id &&
         grant.roleVersion === (account.roleVersion ?? 0) &&
@@ -87,7 +111,8 @@ export function createAdminRoutes(storage: Storage, totp?: TotpConfig) {
         c.req.raw,
       );
     const csrf = csrfTokenForRequest(c.req.header("cookie"), c.req.url);
-    const canManageUsers = await unlocked(c, account);
+    const verified = await unlocked(c, account, true);
+    const canManageUsers = verified && accountRole(account) === "superadmin";
     let users: AdminUser[] | undefined;
     if (canManageUsers) {
       users = await Promise.all(
@@ -114,6 +139,10 @@ export function createAdminRoutes(storage: Storage, totp?: TotpConfig) {
       c.html(
         renderAdmin({
           account,
+          alert: verified
+            ? await storage.administration!.readAlert()
+            : undefined,
+          verifyId: new URL(c.req.url).searchParams.get("verify") ?? "",
           ownerHasTotp:
             (await storage.listTotpCredentials(account.id)).length > 0,
           totpDigits: totp?.digits,
@@ -156,7 +185,8 @@ export function createAdminRoutes(storage: Storage, totp?: TotpConfig) {
   );
   app.use("*", async (c, next) => {
     c.header("cache-control", "no-store, private");
-    c.header("referrer-policy", "no-referrer");
+    // 同站表单必须保留 Origin，跨站仍不发送管理页面地址。
+    c.header("referrer-policy", "same-origin");
     const session = await readAuthSession(c.req.header("cookie"), storage);
     const account = session
       ? await storage.getAccountById(session.userId)
@@ -200,10 +230,12 @@ export function createAdminRoutes(storage: Storage, totp?: TotpConfig) {
           403,
         );
       }
+      const streaming = c.req.path === "/admin/verification/control" &&
+        ["input", "frame", "stop"].includes(String(form.op));
       if (
         !(await storage.recordRateLimitHit(
-          ["admin-write", account.id],
-          30,
+          [streaming ? "admin-verification-stream" : "admin-write", account.id],
+          streaming ? 2400 : 30,
           60_000,
         )).allowed
       ) {
@@ -229,13 +261,53 @@ export function createAdminRoutes(storage: Storage, totp?: TotpConfig) {
    * @return {Promise<Response>} 按身份和再验证状态展示面板。
    */
   app.get("/", (c) => page(c));
+  /** 二次认证只授权验证功能，用户管理仍须超级管理员身份。 */
+  app.use("/verification/*", async (c, next) => {
+    if (!await unlocked(c, c.get("account"), true)) return c.body(null, 403);
+    await next();
+  });
+  /** @return {Promise<Response>} 仅回传可见故障的公开摘要。 */
+  app.get("/verification/status", async (c) => {
+    const i = visibleIncident(await storage.administration!.readAlert());
+    return c.json(
+      i ? { id: i.id, since: i.since, count: i.count, nodes: i.nodes } : null,
+    );
+  });
+  /** @return {Promise<Response>} 更新全站阈值，保留并发产生的故障。 */
+  app.post("/verification/settings", async (c) => {
+    const rules = alertRules(await c.req.parseBody());
+    if (!rules) {
+      return c.text(
+        getMessages(localeFromRequest(c.req.raw)).adminInputInvalid,
+        400,
+      );
+    }
+    await changeAlert(storage.administration!, (s) => {
+      s.rules = rules;
+      return true;
+    }, c.get("account").id);
+    if (c.req.header("x-autosave") === "1") return c.body(null, 204);
+    return c.redirect("/admin?saved=1", 303);
+  });
+  /** @return {Promise<Response>} 转发受限操作，原始回执不经网站。 */
+  app.post(
+    "/verification/control",
+    async (c) =>
+      await controlVerification(
+        storage.administration!,
+        nodes ?? verificationNodes(),
+        await c.req.parseBody(),
+        await grantId(c),
+        source,
+      ),
+  );
   /**
    * @param {import("@hono/hono").Context} c 当前请求。
    * @return {Promise<Response>} 当前会话的短期管理授权。
    */
   app.post("/unlock", async (c) => {
     const account = c.get("account"), form = await c.req.parseBody();
-    if (accountRole(account) !== "superadmin") {
+    if (!isAdministrator(account)) {
       return c.text(
         getMessages(localeFromRequest(c.req.raw)).adminAccessDenied,
         403,
@@ -304,7 +376,11 @@ export function createAdminRoutes(storage: Storage, totp?: TotpConfig) {
       message: "管理员当前会话已通过再认证。",
       userId: account.id,
     });
-    return c.redirect("/admin", 303);
+    const target = c.req.query("verify") ?? "";
+    return c.redirect(
+      /^[a-f0-9-]{36}$/.test(target) ? "/admin?verify=" + target : "/admin",
+      303,
+    );
   });
   /**
    * @param {import("@hono/hono").Context} c 当前请求。

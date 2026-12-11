@@ -152,3 +152,17 @@ test('notifications recheck the account after a pending request and before openi
   assert.equal(context.shown.length, 1);
   assert.equal(context.shown[0].closed, true);
 });
+
+test('管理员验证事件与帖子同时到达时保留各自的点击入口', async () => {
+  const context = harness();
+  await context.handlers.get('app:notifications')(context.event, true);
+  const path = '/admin?verify=fc4c9bb6-4678-46cc-92d4-90db368eb30a';
+  context.readWith(() => ({userId: 'alice', cursor: '2', events: [
+    {id: 'match', kind: 'match', cursor: '1', title: 'App', body: 'Post', path: '/'},
+    {id: 'alert', kind: 'service', cursor: '2', title: 'Alert', body: 'Verify', path},
+  ]}));
+  await context.api.inbox.poll();
+  assert.equal(context.shown.length, 2);
+  await context.shown[1].events.get('click')();
+  assert.deepEqual(context.opened, ['https://heybox.yuanxiqwq.top' + path]);
+});

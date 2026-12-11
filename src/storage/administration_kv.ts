@@ -1,4 +1,5 @@
 /** @file Deno KV 中账号管理与单次邀请码的原子操作。 */
+import { defaultAlert, type DetailAlert } from "../services/detail_alert.ts";
 import type { KvStore } from "./kv.ts";
 import type { UserAccount } from "../models.ts";
 import { accountRole, isAdministrator } from "../auth/roles.ts";
@@ -121,6 +122,29 @@ export function createKvAdministration(
     return (await tx.commit()).ok ? "ok" : "conflict";
   }
   return {
+    /** @return {Promise<DetailAlert>} 读取唯一的全站提醒。 */
+    async readAlert() {
+      return (await (await open()).get<DetailAlert>(["detailAlert"])).value ??
+        defaultAlert();
+    },
+    /**
+     * @param {DetailAlert} state 下一个版本。
+     * @param {string} [actor] 操作账号。
+     * @return {Promise<boolean>} 原子写入结果。
+     */
+    async writeAlert(state, actor) {
+      const db = await open(),
+        key = ["detailAlert"],
+        old = await db.get<DetailAlert>(key);
+      if ((old.value?.version ?? 0) !== state.version - 1) return false;
+      let tx = db.atomic().check({ key, versionstamp: old.versionstamp });
+      if (actor) {
+        const auth = await actorEntry(actor);
+        if (!auth.allowed) return false;
+        tx = tx.check({ key: auth.key, versionstamp: auth.entry.versionstamp });
+      }
+      return (await tx.set(key, state).commit()).ok;
+    },
     /** @param {import("./administration_types.ts").AdministrationSnapshot} snapshot 已提交的权威状态。 */
     async applySnapshot(snapshot) {
       const db = await open();

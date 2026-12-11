@@ -500,5 +500,16 @@
   "scheduleAbsoluteYear": "Anno corrispondente dell’era comune",
   "scheduleChooseYear": "Scegli prima l’anno corrispondente e una data completa",
   "schedulePaused": "Nessun controllo",
-  "scheduleIntervalOutsideRange": "L’intervallo è troppo lungo per eseguire un controllo in questo periodo"
+  "scheduleIntervalOutsideRange": "L’intervallo è troppo lungo per eseguire un controllo in questo periodo",
+  "verificationTitle": "Avvisi di verifica dei post",
+  "verificationBody": "Heybox richiede una verifica umana. Anche le fonti di riserva non hanno recuperato i post completi. Completa la verifica per non perdere risultati.",
+  "verificationMinutes": "Durata (minuti)",
+  "verificationRounds": "Errori consecutivi",
+  "verificationAny": "Una delle condizioni",
+  "verificationAll": "Entrambe le condizioni",
+  "verificationDuration": "Tempo trascorso",
+  "verificationStart": "Avvia verifica",
+  "verificationEnded": "Avviso concluso. Nessuna verifica necessaria.",
+  "verificationError": "Verifica non disponibile. Controlla il server o riprova più tardi.",
+  "verificationLoading": "Connessione alla verifica…"
 }

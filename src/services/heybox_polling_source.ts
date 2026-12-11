@@ -11,12 +11,18 @@ import type { TopicSource } from "./topic_source.ts";
 /**
  * 校验成对配置并按固定优先级创建取数链；未配置杭州时保留 Oracle 主用。
  * @param {StorageEnvironment} environment 服务私有环境配置。
- * @param {{fetchFn?: typeof fetch; now?: () => number}} dependencies 可替换的传输与时钟。
+ * @param {{fetchFn?: typeof fetch; now?: () => number}} dependencies 可替换的传输、时钟与全站提醒。
  * @return {TopicSource} 所有账号共用的列表与详情来源。
  */
 export function createPollingTopicSource(
   environment: StorageEnvironment = Deno.env,
-  dependencies: { fetchFn?: typeof fetch; now?: () => number } = {},
+  dependencies: {
+    fetchFn?: typeof fetch;
+    now?: () => number;
+    monitor?: ReturnType<
+      typeof import("./detail_alert.ts").createDetailMonitor
+    >;
+  } = {},
 ): TopicSource {
   const signatureMode = environment.get("HEYBOX_SIGNATURE_MODE");
   const deviceId = environment.get("HEYBOX_DEVICE_ID");
@@ -71,6 +77,7 @@ export function createPollingTopicSource(
     });
   }
   return withSourceFailover(routes, {
+    monitor: dependencies.monitor,
     now: dependencies.now,
     requestsPerMinute: Number(
       environment.get("HEYBOX_DETAIL_REQUESTS_PER_MINUTE") ?? "3",

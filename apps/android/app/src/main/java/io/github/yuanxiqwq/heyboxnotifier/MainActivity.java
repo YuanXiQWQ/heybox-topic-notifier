@@ -325,8 +325,9 @@ public final class MainActivity extends ComponentActivity {
         String path = pendingNotificationPath, user = pendingNotificationUser;
         pendingNotificationPath = null; pendingNotificationUser = null;
         try {
-            if (("/".equals(path) || "/history".equals(path)) && user != null && notifications.owns(user)) {
-                navigateSaved("/", user);
+            boolean verification = path != null && path.matches("/admin[?]verify=[a-f0-9-]{36}");
+            if ((verification || "/".equals(path) || "/history".equals(path)) && user != null && notifications.owns(user)) {
+                navigateSaved(verification ? path : "/", user);
             }
         }
         catch (Exception ignored) { /* 不打开已失效账号的通知。 */ }

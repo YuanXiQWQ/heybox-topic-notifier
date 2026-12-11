@@ -1,4 +1,5 @@
 /** @file 在服务器回环地址提供私有列表与 SDK 详情入口，不启动网站、数据库或业务轮询。 */
+import { privateVerification } from "./services/detail_verification.ts";
 import { createHeyboxTopicSource } from "./services/heybox_topic_source.ts";
 import { requireHeyboxDeviceId } from "./services/heybox_device_identity.ts";
 import {
@@ -50,6 +51,21 @@ async function main(): Promise<void> {
         token,
         source,
         lists: true,
+        verification: async (command) => {
+          const forward = privateVerification({
+            url: "http://127.0.0.1:8788",
+            token: Deno.env.get("HEYBOX_GUEST_DETAIL_TOKEN") ?? "",
+            local: true,
+          });
+          const response = await forward(command);
+          if (
+            response.ok &&
+            response.headers.get("content-type")?.includes(
+              "application/json",
+            ) && (await response.clone().json()).accepted
+          ) source.verificationAccepted?.();
+          return response;
+        },
       }),
     );
 

@@ -500,5 +500,16 @@
   "scheduleAbsoluteYear": "संबंधित ईस्वी वर्ष",
   "scheduleChooseYear": "पहले संबंधित ईस्वी वर्ष और पूरी तारीख चुनें",
   "schedulePaused": "पोलिंग बंद",
-  "scheduleIntervalOutsideRange": "इस समयावधि में एक बार पोलिंग करने के लिए अंतराल बहुत लंबा है"
+  "scheduleIntervalOutsideRange": "इस समयावधि में एक बार पोलिंग करने के लिए अंतराल बहुत लंबा है",
+  "verificationTitle": "पोस्ट सत्यापन अलर्ट",
+  "verificationBody": "Heybox पर मानव सत्यापन ज़रूरी है। वैकल्पिक स्रोतों से भी पूरी पोस्ट नहीं मिली। मिलान छूटने से रोकने के लिए सत्यापन करें।",
+  "verificationMinutes": "अवधि (मिनट)",
+  "verificationRounds": "लगातार विफलताएँ",
+  "verificationAny": "कोई एक शर्त",
+  "verificationAll": "दोनों शर्तें",
+  "verificationDuration": "बीता समय",
+  "verificationStart": "सत्यापन शुरू करें",
+  "verificationEnded": "यह अलर्ट समाप्त हो गया है। सत्यापन ज़रूरी नहीं है।",
+  "verificationError": "सत्यापन उपलब्ध नहीं है। सर्वर जाँचें या बाद में फिर प्रयास करें।",
+  "verificationLoading": "सत्यापन पेज से जुड़ रहे हैं…"
 }

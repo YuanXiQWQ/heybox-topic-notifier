@@ -500,5 +500,16 @@
   "scheduleAbsoluteYear": "Entsprechendes Jahr n. Chr.",
   "scheduleChooseYear": "Zuerst das entsprechende Jahr n. Chr. und ein vollständiges Datum wählen",
   "schedulePaused": "Keine Abfragen",
-  "scheduleIntervalOutsideRange": "Das Intervall ist zu lang für eine Abfrage in diesem Zeitraum"
+  "scheduleIntervalOutsideRange": "Das Intervall ist zu lang für eine Abfrage in diesem Zeitraum",
+  "verificationTitle": "Hinweise zur Beitragsprüfung",
+  "verificationBody": "Heybox verlangt eine menschliche Bestätigung. Auch Ersatzquellen liefern keine vollständigen Beiträge. Bitte bestätigen, damit keine Treffer entgehen.",
+  "verificationMinutes": "Dauer (Minuten)",
+  "verificationRounds": "Fehler in Folge",
+  "verificationAny": "Eine Bedingung",
+  "verificationAll": "Beide Bedingungen",
+  "verificationDuration": "Vergangene Zeit",
+  "verificationStart": "Prüfung starten",
+  "verificationEnded": "Dieser Hinweis ist erledigt. Keine Prüfung erforderlich.",
+  "verificationError": "Prüfung nicht verfügbar. Server prüfen oder später erneut versuchen.",
+  "verificationLoading": "Verbindung zur Prüfung wird hergestellt…"
 }

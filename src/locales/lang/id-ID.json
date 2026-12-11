@@ -500,5 +500,16 @@
   "scheduleAbsoluteYear": "Tahun Masehi yang sesuai",
   "scheduleChooseYear": "Pilih tahun Masehi yang sesuai dan tanggal lengkap terlebih dahulu",
   "schedulePaused": "Tanpa polling",
-  "scheduleIntervalOutsideRange": "Interval terlalu panjang untuk menjalankan satu polling dalam rentang waktu ini"
+  "scheduleIntervalOutsideRange": "Interval terlalu panjang untuk menjalankan satu polling dalam rentang waktu ini",
+  "verificationTitle": "Peringatan verifikasi postingan",
+  "verificationBody": "Heybox meminta verifikasi manusia. Sumber cadangan juga gagal mengambil postingan lengkap. Selesaikan verifikasi agar tidak melewatkan kecocokan.",
+  "verificationMinutes": "Durasi (menit)",
+  "verificationRounds": "Kegagalan beruntun",
+  "verificationAny": "Salah satu syarat",
+  "verificationAll": "Kedua syarat",
+  "verificationDuration": "Waktu berlalu",
+  "verificationStart": "Mulai verifikasi",
+  "verificationEnded": "Peringatan berakhir. Verifikasi tidak diperlukan.",
+  "verificationError": "Verifikasi tidak tersedia. Periksa server atau coba lagi nanti.",
+  "verificationLoading": "Menghubungkan ke verifikasi…"
 }
