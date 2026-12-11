@@ -80,6 +80,7 @@ export type AccountSettingsViewOptions = {
   settings: AppSettings;
   totpBindingStatus?: TotpBindingStatus;
   totpCredentials?: TotpCredential[];
+  totpDigits?: number;
   totpSetup?: TotpSetupView;
   turnstileSiteKey?: string;
 };
@@ -203,6 +204,7 @@ export function renderAccountSecuritySettings(
         passwordAvailable: options.reauthPasswordAvailable ?? false,
         recentlyVerified: options.reauthRecentlyVerified ?? false,
         settings: options.settings,
+        totpDigits: options.totpDigits,
         totpAvailable: (options.totpCredentials?.length ?? 0) > 0,
         turnstileSiteKey: options.turnstileSiteKey,
       })
@@ -223,6 +225,7 @@ export function renderAccountSecuritySettings(
         settings: options.settings,
         totpBindingStatus: options.totpBindingStatus,
         totpCredentials: options.totpCredentials ?? [],
+        totpDigits: options.totpDigits,
         totpSetup: options.totpSetup,
       })
       : ""
@@ -506,6 +509,7 @@ export function renderAccountSection(
                   data-account-current-password-input
                   ${currentPasswordDisabled}
                 >
+                <button type="button" class="settings-row-action-button" data-account-verify-password>${escapeHtml(messages.accountReauthVerify)}</button>
                 ${accountFieldStatusHtml("currentPassword", status, messages)}
               </div>
             </dd>
@@ -594,6 +598,7 @@ function renderLoginMethodsSection(options: {
   passwordAvailable: boolean;
   recentlyVerified: boolean;
   settings: AppSettings;
+  totpDigits?: number;
   totpAvailable: boolean;
   turnstileSiteKey?: string;
 }): string {
@@ -609,6 +614,7 @@ function renderLoginMethodsSection(options: {
     recentlyVerified: options.recentlyVerified,
     settings: options.settings,
     statusCode: "reauth",
+    totpDigits: options.totpDigits,
     totpAvailable: options.totpAvailable,
   });
 
@@ -684,6 +690,7 @@ function renderLoginMethodsSection(options: {
       reauthOpen: googleReauthOpen,
       settings: options.settings,
       status: options.googleBindingStatus,
+      totpDigits: options.totpDigits,
       totpAvailable: options.totpAvailable,
     })
   }
@@ -983,6 +990,7 @@ function renderGoogleLoginMethodRow(options: {
   reauthOpen: boolean;
   settings: AppSettings;
   status?: GoogleBindingStatus;
+  totpDigits?: number;
   totpAvailable: boolean;
 }): string {
   const messages = getMessages(options.settings.locale);
@@ -1003,6 +1011,7 @@ function renderGoogleLoginMethodRow(options: {
         recentlyVerified: options.recentlyVerified,
         settings: options.settings,
         statusCode: "reauth",
+        totpDigits: options.totpDigits,
         totpAvailable: options.totpAvailable,
       })
       : options.status?.code === "updated"
@@ -1242,6 +1251,7 @@ function renderCredentialActionButton(options: {
  * @param setup 待确认的验证器绑定材料。
  * @param status 验证器绑定状态。
  * @param csrfToken CSRF 令牌。
+ * @param {number} digits 验证器动态码长度。
  * @return 验证器绑定区域 HTML。
  */
 function renderTotpBindingSection(
@@ -1250,6 +1260,7 @@ function renderTotpBindingSection(
   setup: TotpSetupView | undefined,
   status: TotpBindingStatus | undefined,
   csrfToken: string,
+  digits: number,
 ): string {
   const messages = getMessages(settings.locale);
   const statusMessage = status && status.code !== "reauth"
@@ -1291,7 +1302,7 @@ function renderTotpBindingSection(
         ${
     setup
       ? `<div class="auth-method-panel-fields">
-          ${renderTotpSetupFields(setup, messages)}
+          ${renderTotpSetupFields(setup, messages, digits)}
         </div>`
       : ""
   }
@@ -1336,11 +1347,13 @@ function renderTotpBindingSection(
  *
  * @param setup 待确认的验证器绑定材料。
  * @param messages 当前语言文案。
+ * @param {number} digits 验证器动态码长度。
  * @return 绑定字段 HTML。
  */
 function renderTotpSetupFields(
   setup: TotpSetupView,
   messages: ReturnType<typeof getMessages>,
+  digits: number,
 ): string {
   return `
           <label>
@@ -1411,7 +1424,7 @@ function renderTotpSetupFields(
                 name="code"
                 dir="ltr"
                 inputmode="numeric"
-                pattern="[0-9]{6}"
+                pattern="[0-9]{${digits}}"
                 autocomplete="one-time-code"
                 data-totp-code-input
                 required
@@ -1687,6 +1700,7 @@ function renderTwoStepVerificationSection(options: {
   settings: AppSettings;
   totpBindingStatus?: TotpBindingStatus;
   totpCredentials: TotpCredential[];
+  totpDigits?: number;
   totpSetup?: TotpSetupView;
 }): string {
   const messages = getMessages(options.settings.locale);
@@ -1723,6 +1737,7 @@ function renderTwoStepVerificationSection(options: {
     recentlyVerified: options.recentlyVerified,
     settings: options.settings,
     statusCode: "reauth",
+    totpDigits: options.totpDigits,
     totpAvailable: options.totpCredentials.length > 0,
   });
   const totpReauthPanel = renderInlineReauthPanel({
@@ -1733,6 +1748,7 @@ function renderTwoStepVerificationSection(options: {
     recoveryCodeAvailable,
     settings: options.settings,
     statusCode: "reauth",
+    totpDigits: options.totpDigits,
     totpAvailable: options.totpCredentials.length > 0,
   });
 
@@ -1859,6 +1875,7 @@ function renderTwoStepVerificationSection(options: {
           options.totpSetup,
           options.totpBindingStatus,
           options.csrfToken,
+          options.totpDigits ?? 6,
         )
       }${renderSensitiveReauthPanel(totpReauthPanel, totpReauthOpen)}`,
       panelId: "totp",
@@ -1873,6 +1890,7 @@ function renderTwoStepVerificationSection(options: {
   }
         ${
     renderRecoveryCodesRow({
+      totpDigits: options.totpDigits,
       credentials: options.totpCredentials,
       emailCredentials: options.emailCredentials,
       messages,
@@ -1909,6 +1927,7 @@ function renderTwoStepVerificationSection(options: {
  * @return 恢复码设置行 HTML。
  */
 function renderRecoveryCodesRow(options: {
+  totpDigits?: number;
   credentials: TotpCredential[];
   emailCredentials: EmailCredential[];
   messages: ReturnType<typeof getMessages>;
@@ -1993,6 +2012,7 @@ function renderRecoveryCodeGenerateButton(
  */
 function renderRecoveryCodeGenerationPanel(
   options: {
+    totpDigits?: number;
     credentials: TotpCredential[];
     emailCredentials: EmailCredential[];
     messages: ReturnType<typeof getMessages>;
@@ -2042,6 +2062,7 @@ function renderRecoveryCodeGenerationPanel(
       statusMessage: regenerate
         ? messages.accountRecoveryCodesRegenerateIntro
         : messages.accountRecoveryCodesGenerateIntro,
+      totpDigits: options.totpDigits,
       totpAvailable: options.credentials.length > 0,
     })
   }

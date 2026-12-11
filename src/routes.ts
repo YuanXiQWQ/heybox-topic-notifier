@@ -734,6 +734,7 @@ export function createRoutes(
         matchingRuntime: await storage.matching?.runtime(),
         totpBindingStatus: totpStatus,
         totpCredentials,
+        totpDigits: context.config.totp.digits,
         totpSetup,
         turnstileSiteKey: settingsTurnstileSiteKey(context),
       })),
