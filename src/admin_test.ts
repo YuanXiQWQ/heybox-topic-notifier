@@ -261,8 +261,8 @@ Deno.test("admin routes isolate roles, require CSRF and session reauthentication
         testCsrfToken;
     };
     const ordinary = await cookie("ordinary"),
-      manager = await cookie("manager"),
-      owner = await cookie("owner");
+      manager = await cookie("manager");
+    let owner = await cookie("owner");
     assertEquals(
       (await app.request("/admin", { headers: { cookie: ordinary } })).status,
       403,
@@ -274,9 +274,12 @@ Deno.test("admin routes isolate roles, require CSRF and session reauthentication
     assert(!managerPage.includes("/admin/users"));
     assert(!managerPage.includes("currentPassword"));
     assert(!managerPage.includes('black-forest-slot="admin'));
+    const gate = await app.request("/admin", { headers: { cookie: owner } });
+    assertEquals(gate.headers.get("location"), "/admin/unlock");
     const locked =
-      await (await app.request("/admin", { headers: { cookie: owner } }))
+      await (await app.request("/admin/unlock", { headers: { cookie: owner } }))
         .text();
+    assert(!locked.includes("/admin/invitations"));
     assert(locked.includes("/admin/unlock"));
     assert(!locked.includes('name="role"'));
     /**
@@ -326,12 +329,14 @@ Deno.test("admin routes isolate roles, require CSRF and session reauthentication
       403,
     );
     assertEquals(
-      (await post("/admin/unlock", owner, {
-        totpCode: await generateTotpCode(secret, totp),
-      }))
-        .status,
-      303,
+      (await post("/admin/invitations", owner, { count: "1" })).status,
+      403,
     );
+    const unlock = await post("/admin/unlock", owner, {
+      totpCode: await generateTotpCode(secret, totp),
+    });
+    assertEquals(unlock.status, 303);
+    owner += "; " + unlock.headers.get("set-cookie")!.split(";")[0];
     const unlocked =
       await (await app.request("/admin", { headers: { cookie: owner } }))
         .text();

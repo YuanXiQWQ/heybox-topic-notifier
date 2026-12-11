@@ -125,9 +125,27 @@ for (const backend of ["kv", "turso"] as const) {
     const f = await fixture(backend);
     try {
       const cookie = await f.session();
-      const page =
-        await (await f.app.request("/admin", { headers: { cookie } })).text();
+      const gate = await f.app.request(
+        "/admin?verify=aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        { headers: { cookie } },
+      );
+      assertEquals(
+        gate.headers.get("location"),
+        "/admin/unlock?verify=aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      );
+      const page = await (await f.app.request(gate.headers.get("location")!, {
+        headers: { cookie },
+      })).text();
+      assert(!page.includes('action="/admin/invitations"'));
       assert(page.includes('name="totpCode"'));
+      assertEquals(
+        (await f.app.request("/admin/invitations", {
+          method: "POST",
+          headers: { cookie },
+          body: new URLSearchParams({ csrfToken: testCsrfToken, count: "1" }),
+        })).status,
+        403,
+      );
       assert(!page.includes('name="currentPassword"'));
       assert(!page.includes(f.credential.secretEncrypted));
       const staleCode = await generateTotpCode(
@@ -168,7 +186,12 @@ for (const backend of ["kv", "turso"] as const) {
         cookies.map((cookie) => f.unlock(cookie, { totpCode: code })),
       );
       assertEquals(responses.filter((r) => r.status === 303).length, 1);
-      const winner = cookies[responses.findIndex((r) => r.status === 303)];
+      const index = responses.findIndex((r) => r.status === 303);
+      const sessionCookie = responses[index].headers.get("set-cookie")!;
+      assert(!/Max-Age|Expires/i.test(sessionCookie));
+      assert(sessionCookie.includes("HttpOnly"));
+      const winner = cookies[index] + "; " + sessionCookie.split(";")[0];
+      assertEquals(await f.isUnlocked(cookies[index]), false);
       const loser = cookies[responses.findIndex((r) => r.status !== 303)];
       assertEquals(await f.isUnlocked(winner), true);
       assertEquals(await f.isUnlocked(loser), false);
@@ -180,6 +203,8 @@ for (const backend of ["kv", "turso"] as const) {
       const id = await f.grantId(winner);
       const grant = (await f.storage.administration!.getTemporary(id))!;
       assertEquals(grant.method, "totp");
+      const remaining = Date.parse(grant.expiresAt) - Date.now();
+      assert(remaining <= 1800000 && remaining > 1790000);
       assert(!JSON.stringify(grant).includes(code));
       await f.storage.administration!.putTemporary({
         ...grant,
@@ -239,8 +264,15 @@ for (const backend of ["kv", "turso"] as const) {
       });
       assertEquals(response.status, 200);
       assertEquals(await f.isUnlocked(cookie), false);
-      assertEquals((await f.unlock(cookie, { totpCode: code })).status, 303);
-      assertEquals(await f.isUnlocked(cookie), true);
+      const responseWithGrant = await f.unlock(cookie, { totpCode: code });
+      assertEquals(responseWithGrant.status, 303);
+      assertEquals(
+        await f.isUnlocked(
+          cookie + "; " +
+            responseWithGrant.headers.get("set-cookie")!.split(";")[0],
+        ),
+        true,
+      );
       const page =
         await (await disabled.request("/admin", { headers: { cookie } }))
           .text();
@@ -291,12 +323,12 @@ for (const backend of ["kv", "turso"] as const) {
           (await post("settings", { mode: "any" }, true)).status,
           403,
         );
-        assertEquals(
-          (await f.unlock(cookie, {
-            totpCode: await generateTotpCode(f.secret, f.totp),
-          })).status,
-          303,
-        );
+        const unlock = await f.unlock(cookie, {
+          totpCode: await generateTotpCode(f.secret, f.totp),
+        });
+        assertEquals(unlock.status, 303);
+        headers.cookie += "; " +
+          unlock.headers.get("set-cookie")!.split(";")[0];
         assertEquals(
           (await post(
             "settings",

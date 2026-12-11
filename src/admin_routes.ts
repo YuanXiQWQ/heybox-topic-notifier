@@ -65,13 +65,17 @@ export function createAdminRoutes(
    * @param {import("@hono/hono").Context} c 当前请求。
    * @param {UserAccount} account 数据库账号。
    * @param {boolean} verification 是否仅授权验证管理。
-   * @return {Promise<boolean>} 当前会话是否完成短期再认证。
+   * @return {Promise<number | false>} 有效授权的绝对到期时间，无授权时返回 false。
    */
   async function unlocked(
     c: import("@hono/hono").Context,
     account: UserAccount,
     verification = false,
-  ): Promise<boolean> {
+  ): Promise<number | false> {
+    const nonce = parseCookies(c.req.header("cookie")).get(
+      "heybox_admin_session",
+    );
+    if (!nonce || !/^[a-f0-9-]{36}$/.test(nonce)) return false;
     const id = await grantId(c),
       grant = await storage.administration?.getTemporary(id);
     if (
@@ -79,7 +83,7 @@ export function createAdminRoutes(
         (verification
           ? isAdministrator(account)
           : accountRole(account) === "superadmin") &&
-        grant?.binding === id &&
+        grant?.binding === await secretDigest(nonce) &&
         grant.userId === account.id &&
         grant.roleVersion === (account.roleVersion ?? 0) &&
         grant.method === "totp" && grant.credentialDigest)
@@ -90,7 +94,10 @@ export function createAdminRoutes(
         credential.credentialId === grant.credentialId &&
         await secretDigest(credential.secretEncrypted) ===
           grant.credentialDigest
-      ) return true;
+      ) {
+        const expires = Date.parse(grant.expiresAt);
+        return expires > Date.now() ? expires : false;
+      }
     }
     return false;
   }
@@ -112,6 +119,19 @@ export function createAdminRoutes(
       );
     const csrf = csrfTokenForRequest(c.req.header("cookie"), c.req.url);
     const verified = await unlocked(c, account, true);
+    const ownerHasTotp =
+      (await storage.listTotpCredentials(account.id)).length > 0;
+    const target = c.req.query("verify") ?? "";
+    const query = /^[a-f0-9-]{36}$/.test(target) ? "?verify=" + target : "";
+    const gate = ownerHasTotp && !verified;
+    if (c.req.method === "GET") {
+      if (gate && !c.req.path.endsWith("/unlock")) {
+        return c.redirect("/admin/unlock" + query, 303);
+      }
+      if (!gate && c.req.path.endsWith("/unlock")) {
+        return c.redirect("/admin" + query, 303);
+      }
+    }
     const canManageUsers = verified && accountRole(account) === "superadmin";
     let users: AdminUser[] | undefined;
     if (canManageUsers) {
@@ -131,10 +151,12 @@ export function createAdminRoutes(
         })),
       );
     }
-    const invitations = (await storage.administration!.listInvitations())
-      .filter((item) =>
-        accountRole(account) === "superadmin" || item.createdBy === account.id
-      );
+    const invitations = gate
+      ? []
+      : (await storage.administration!.listInvitations())
+        .filter((item) =>
+          accountRole(account) === "superadmin" || item.createdBy === account.id
+        );
     return withCsrfCookie(
       c.html(
         renderAdmin({
@@ -143,8 +165,8 @@ export function createAdminRoutes(
             ? await storage.administration!.readAlert()
             : undefined,
           verifyId: new URL(c.req.url).searchParams.get("verify") ?? "",
-          ownerHasTotp:
-            (await storage.listTotpCredentials(account.id)).length > 0,
+          adminExpiresAt: verified || undefined,
+          ownerHasTotp,
           totpDigits: totp?.digits,
           settings,
           csrfToken: csrf.token,
@@ -261,7 +283,20 @@ export function createAdminRoutes(
    * @return {Promise<Response>} 按身份和再验证状态展示面板。
    */
   app.get("/", (c) => page(c));
-  /** 二次认证只授权验证功能，用户管理仍须超级管理员身份。 */
+  /** 独立验证页保留通知中的站内故障标识。 */
+  app.get("/unlock", (c) => page(c));
+  /** 已绑定动态码的管理员须先解锁才能操作邀请码。 */
+  app.use("/invitations/*", async (c, next) => {
+    const account = c.get("account");
+    if (
+      (await storage.listTotpCredentials(account.id)).length &&
+      !(await unlocked(c, account, true))
+    ) {
+      return c.body(null, 403);
+    }
+    await next();
+  });
+  /** 验证管理操作要求当前会话完成身份验证。 */
   app.use("/verification/*", async (c, next) => {
     if (!await unlocked(c, c.get("account"), true)) return c.body(null, 403);
     await next();
@@ -360,22 +395,29 @@ export function createAdminRoutes(
       });
       return page(c, [], "totp");
     }
-    const id = await grantId(c);
+    const id = await grantId(c), nonce = crypto.randomUUID();
     await storage.administration!.putTemporary({
       id,
-      binding: id,
+      binding: await secretDigest(nonce),
       userId: account.id,
       roleVersion: account.roleVersion ?? 0,
       method: "totp",
       credentialId: verifiedCredential.credentialId,
       credentialDigest: await secretDigest(verifiedCredential.secretEncrypted),
-      expiresAt: new Date(Date.now() + 600_000).toISOString(),
+      expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
     });
     logSecurityAuditEvent({
       code: "admin_reauth_succeeded",
       message: "管理员当前会话已通过再认证。",
       userId: account.id,
     });
+    c.header(
+      "set-cookie",
+      "heybox_admin_session=" + nonce +
+        "; Path=/admin; HttpOnly; SameSite=Strict" +
+        (new URL(c.req.url).protocol === "https:" ? "; Secure" : ""),
+      { append: true },
+    );
     const target = c.req.query("verify") ?? "";
     return c.redirect(
       /^[a-f0-9-]{36}$/.test(target) ? "/admin?verify=" + target : "/admin",

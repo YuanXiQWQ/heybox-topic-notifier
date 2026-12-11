@@ -3740,10 +3740,6 @@ tr:last-child td{
 .admin-generate { display:grid; grid-template-columns:minmax(80px,0.4fr) minmax(220px,1fr) minmax(160px,1.4fr) auto; align-items:end; gap:16px; padding:18px 22px; background:var(--theme-soft); }
 .admin-generate button { min-block-size:38px; }
 .admin-empty { padding:22px; text-align:center; border-block-start:1px solid var(--border-soft); font-size:14px; }
-.admin-unlock { display:flex; flex-wrap:wrap; align-items:center; gap:12px 20px; padding:18px 22px; background:var(--theme-soft); }
-.admin-unlock .admin-field { display:flex; align-items:center; flex:1; }
-.admin-unlock .admin-field > span { flex:none; margin-inline-end:12px; }
-.admin-unlock input { max-inline-size:none; }
 .admin-user { margin-block:12px; }
 .admin-user > summary { cursor:pointer; padding:14px 22px; background:var(--theme-soft); list-style:none; }
 .admin-user > summary::-webkit-details-marker, .admin-delete > summary::-webkit-details-marker { display:none; }
@@ -3784,11 +3780,6 @@ tr:last-child td{
 @media (max-width:640px) {
   .admin-generate { grid-template-columns:1fr; padding:16px; gap:14px; }
   .admin-generate button { justify-self:stretch; }
-  .admin-unlock { padding:16px; align-items:end; }
-  .admin-unlock .admin-field { display:grid; flex-basis:100%; }
-  .admin-unlock .admin-field > span { margin:0; }
-  .admin-unlock input { max-inline-size:none; }
-  .admin-unlock button { inline-size:100%; }
   .admin-user > summary, .admin-delete, .admin-invitation { padding:14px 16px; }
   .admin-panel .settings-list > div { grid-template-columns:1fr; padding:14px 16px; gap:8px; }
   .admin-panel .settings-list > div > dd { margin:0; }
@@ -4232,3 +4223,7 @@ body[data-settings-panel="polling"] #settings-autosave-form > :not([data-schedul
 @media(max-width:640px){
   .verification-alert {gap:12px;padding:16px}
 }
+
+/* 独立身份验证页沿用管理员表单的配色和控件。 */
+.admin-entry { max-inline-size: 28rem; margin: 8vh auto; }
+.admin-entry-form { display: grid; padding: 20px; gap: 16px; background: var(--theme-soft); }

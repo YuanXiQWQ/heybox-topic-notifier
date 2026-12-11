@@ -115,7 +115,7 @@ async function savePageChanges() {
 }
 
 /**
- * 等待页面本地事务；重启时保存成功即收起窗口，在后台等待下载和校验缓存。
+ * 等待页面写入和更新缓存校验，退出前清除管理员授权。
  * @param {boolean} installing 是否必须保留有效安装包。
  * @return {Promise<void>} 下载已停止且缓存已处理，可以退出或安装更新。
  */
@@ -147,6 +147,7 @@ async function prepareExit(installing = false) {
         // noinspection ExceptionCaughtLocallyJS
         throw new Error('Update cache is incomplete');
     }
+    await webSession.cookies.remove(origin + '/admin', 'heybox_admin_session');
   } catch (error) {
     stoppingUpdates = false;
     update.status = 'error';
@@ -156,7 +157,7 @@ async function prepareExit(installing = false) {
 }
 
 /**
- * 启动受隔离的会话，使用同一应用图标创建窗口和托盘，并在加载页面前自动检查更新。
+ * 启动受隔离的会话，清除上次管理授权，创建窗口与托盘并检查更新。
  * @return {Promise<void>} 初始化完成。
  */
 async function start() {
@@ -207,6 +208,7 @@ async function start() {
   // 窗口标题使用中文，网络产品标记必须保持 ASCII 才能被浏览器请求 API 接纳。
   app.userAgentFallback = applicationUserAgent(app.userAgentFallback);
   webSession = session.fromPartition('persist:heybox-app');
+  await webSession.cookies.remove(origin + '/admin', 'heybox_admin_session');
   await installAssets(webSession, origin, resources, net);
   webSession.setPermissionRequestHandler((_contents, _permission, callback) =>
       callback(false)

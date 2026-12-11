@@ -29,6 +29,13 @@ test('packaged taskbar identity resolves its icon and launch command from the ru
   assert.equal(context.window.appDetails.relaunchDisplayName, '小黑盒话题提醒');
 });
 
+test('successful exit clears only the administrator session', async () => {
+  const context = harness(), removed = [];
+  context.cookies.remove = (url, name) => Promise.resolve(removed.push([new URL(url).pathname, name]));
+  await context.api.prepareExit();
+  assert.deepEqual(removed, [['/admin', 'heybox_admin_session']]);
+});
+
 test('navigation availability follows the actual native history position', () => {
   const context = harness();
   let available = false;
