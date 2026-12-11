@@ -21,6 +21,8 @@ export type SdkDetailsOptions = {
   refresh: () => Promise<void>;
   fetchFn?: typeof fetch;
   now?: () => number;
+  /** @return {boolean} 隔离浏览器是否正在处理当前挑战。 */
+  verifying?: () => boolean;
 };
 /** 进程中断时覆盖上游十五分钟限制及在途请求期限。 */
 const interruptedCooldownMs = 930000;
@@ -78,7 +80,8 @@ export function createHostedSdkDetails(options: SdkDetailsOptions) {
   ): Promise<TopicPost> {
     if (
       persistenceFailed ||
-      now() < options.identity.read().retryAt || (!receipt && now() < retryAt)
+      now() < options.identity.read().retryAt ||
+      (!receipt && (now() < retryAt || options.verifying?.()))
     ) return unavailable(post);
     try {
       if (receipt) {
@@ -240,7 +243,7 @@ export function createHostedSdkDetails(options: SdkDetailsOptions) {
      */
     detailRetryAfter(): number {
       return persistenceFailed ? 900 : Math.max(
-        0,
+        options.verifying?.() ? 5 : 0,
         Math.ceil(
           (Math.max(retryAt, options.identity.read().retryAt) - now()) / 1000,
         ),

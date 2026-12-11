@@ -1,4 +1,5 @@
 /** @file 既有认证回归测试使用的显式邀请码夹具；并发与核销契约由真实存储测试覆盖。 */
+import { defaultAlert } from "./services/detail_alert.ts";
 import type { Storage } from "./storage/types.ts";
 import type { AdminTemporary } from "./storage/administration_types.ts";
 import { normalizeInvitation, secretDigest } from "./auth/roles.ts";
@@ -7,6 +8,10 @@ import { normalizeInvitation, secretDigest } from "./auth/roles.ts";
 export function installTestInvitations(storage: Storage): void {
   const temporary = new Map<string, AdminTemporary>();
   storage.administration = {
+    /** @return {Promise<import("./services/detail_alert.ts").DetailAlert>} 未配置提醒。 */
+    readAlert: () => Promise.resolve(defaultAlert()),
+    /** @return {Promise<boolean>} 邀请夹具不允许写入提醒。 */
+    writeAlert: () => Promise.resolve(false),
     /** 测试夹具不执行跨库复制。 */
     applySnapshot: () => Promise.resolve(),
     /** @return {Promise<never[]>} 空列表。 */

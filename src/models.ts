@@ -111,6 +111,8 @@ export type TopicPost = {
   detailsComplete?: boolean;
   /** 上游明确确认内容已删除；不将验证码、空响应或网络故障视为删除。 */
   detailUnavailable?: "deleted";
+  /** 仅在私有详情链路传递，外层调度消费后不写入帖子。 */
+  detailCaptcha?: boolean;
   /** 本机请求预算要求的最早重试时间；排队不代表上游故障。 */
   detailDeferredUntil?: number;
   body: string;

@@ -500,5 +500,16 @@
   "scheduleAbsoluteYear": "السنة الميلادية المقابلة",
   "scheduleChooseYear": "اختر السنة الميلادية المقابلة والتاريخ الكامل أولاً",
   "schedulePaused": "بدون استقصاء",
-  "scheduleIntervalOutsideRange": "الفاصل طويل جدًا لإكمال استقصاء ضمن هذا النطاق الزمني"
+  "scheduleIntervalOutsideRange": "الفاصل طويل جدًا لإكمال استقصاء ضمن هذا النطاق الزمني",
+  "verificationTitle": "تنبيهات التحقق من المنشورات",
+  "verificationBody": "يتطلب Heybox تحققًا بشريًا. تعذّر جلب المنشورات كاملة حتى من المصادر الاحتياطية. أكمل التحقق لتجنب فقدان النتائج.",
+  "verificationMinutes": "المدة بالدقائق",
+  "verificationRounds": "الإخفاقات المتتالية",
+  "verificationAny": "أي من الشرطين",
+  "verificationAll": "كلا الشرطين",
+  "verificationDuration": "الوقت المنقضي",
+  "verificationStart": "بدء التحقق",
+  "verificationEnded": "انتهى هذا التنبيه ولا يلزم التحقق.",
+  "verificationError": "التحقق غير متاح. افحص الخادم أو أعد المحاولة لاحقًا.",
+  "verificationLoading": "جارٍ الاتصال بصفحة التحقق…"
 }

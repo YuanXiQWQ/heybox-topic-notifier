@@ -254,7 +254,7 @@ export async function startMatchingRun(
      * @param {boolean | undefined} fallbackSent 回退通知是否受理；undefined 表示没有回退命中。
      */
     async completeNotifications(fallbackSent?: boolean): Promise<void> {
-      if (sourceSucceededThisRun && !sourceFailedThisRun) {
+      if (source.verificationPending?.() || (sourceSucceededThisRun && !sourceFailedThisRun)) {
         delete runtime.sourceFailure;
       }
       const sourceFailure = runtime.sourceFailure;

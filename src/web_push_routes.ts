@@ -1,4 +1,5 @@
 /** @file 为当前登录浏览器提供通知能力查询和受 CSRF 保护的订阅管理。 */
+import { isAdministrator } from "./auth/roles.ts";
 import { Hono } from "@hono/hono";
 import { bodyLimit } from "@hono/hono/body-limit";
 import {
@@ -48,6 +49,13 @@ export function createWebPushRoutes(storage: Storage): Hono {
     return c.json({
       userId: session.userId,
       enabled,
+      ...(c.req.query("verification") === "1"
+        ? {
+          administrator: isAdministrator(
+            await storage.getAccountById(session.userId),
+          ),
+        }
+        : {}),
       publicKey: storage.webPush ? config?.publicKey ?? null : null,
     });
   });

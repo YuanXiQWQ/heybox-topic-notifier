@@ -292,7 +292,9 @@ export function createHeyboxTopicSource(
 
     try {
       const detailPost = await fetchLinkDetailPost(post);
-      if (detailPost?.detailUnavailable === "deleted") return detailPost;
+      if (
+        detailPost?.detailCaptcha || detailPost?.detailUnavailable === "deleted"
+      ) return detailPost;
       return detailPost
         ? { ...mergeTopicPosts(post, detailPost), detailsComplete: true }
         : { ...post, detailsComplete: false };
@@ -377,6 +379,7 @@ export function createHeyboxTopicSource(
         if (/^\d{4,20}$/.test(appId)) {
           await config.onDetailCaptcha?.({ appId, postId: post.id });
         }
+        return { ...post, detailsComplete: false, detailCaptcha: true };
       }
       return undefined;
     }

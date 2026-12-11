@@ -500,5 +500,16 @@
   "scheduleAbsoluteYear": "متعلقہ عیسوی سال",
   "scheduleChooseYear": "پہلے متعلقہ عیسوی سال اور مکمل تاریخ منتخب کریں",
   "schedulePaused": "پولنگ بند",
-  "scheduleIntervalOutsideRange": "اس دورانیے میں ایک بار پولنگ کے لیے وقفہ بہت طویل ہے"
+  "scheduleIntervalOutsideRange": "اس دورانیے میں ایک بار پولنگ کے لیے وقفہ بہت طویل ہے",
+  "verificationTitle": "پوسٹ کی تصدیق کے انتباہات",
+  "verificationBody": "Heybox پر انسانی تصدیق درکار ہے۔ متبادل ذرائع سے بھی مکمل پوسٹیں نہیں ملیں۔ نتائج چھوٹنے سے بچنے کے لیے تصدیق مکمل کریں۔",
+  "verificationMinutes": "دورانیہ (منٹ)",
+  "verificationRounds": "مسلسل ناکامیاں",
+  "verificationAny": "کوئی ایک شرط",
+  "verificationAll": "دونوں شرائط",
+  "verificationDuration": "گزرا ہوا وقت",
+  "verificationStart": "تصدیق شروع کریں",
+  "verificationEnded": "یہ انتباہ ختم ہو گیا ہے۔ تصدیق درکار نہیں۔",
+  "verificationError": "تصدیق دستیاب نہیں۔ سرور چیک کریں یا بعد میں دوبارہ کوشش کریں۔",
+  "verificationLoading": "تصدیقی صفحے سے رابطہ ہو رہا ہے…"
 }

@@ -500,5 +500,16 @@
   "scheduleAbsoluteYear": "Karşılık gelen miladi yıl",
   "scheduleChooseYear": "Önce karşılık gelen miladi yılı ve tam tarihi seçin",
   "schedulePaused": "Sorgulama yok",
-  "scheduleIntervalOutsideRange": "Aralık, bu zaman diliminde bir sorgulama yapmak için çok uzun"
+  "scheduleIntervalOutsideRange": "Aralık, bu zaman diliminde bir sorgulama yapmak için çok uzun",
+  "verificationTitle": "Gönderi doğrulama uyarıları",
+  "verificationBody": "Heybox insan doğrulaması istiyor. Yedek kaynaklar da gönderilerin tamamını alamadı. Eşleşmeleri kaçırmamak için doğrulamayı tamamlayın.",
+  "verificationMinutes": "Süre (dakika)",
+  "verificationRounds": "Art arda başarısız deneme",
+  "verificationAny": "Koşullardan biri",
+  "verificationAll": "Her iki koşul",
+  "verificationDuration": "Geçen süre",
+  "verificationStart": "Doğrulamayı başlat",
+  "verificationEnded": "Uyarı sona erdi. Doğrulama gerekmiyor.",
+  "verificationError": "Doğrulama kullanılamıyor. Sunucuyu kontrol edin veya daha sonra tekrar deneyin.",
+  "verificationLoading": "Doğrulamaya bağlanılıyor…"
 }

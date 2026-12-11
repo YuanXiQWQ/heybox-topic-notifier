@@ -78,6 +78,17 @@ export function isRtlLocale(locale: Locale): boolean {
  * 应用所有可翻译文案字段的结构。
  */
 export type Messages = {
+  verificationTitle: string;
+  verificationBody: string;
+  verificationMinutes: string;
+  verificationRounds: string;
+  verificationAny: string;
+  verificationAll: string;
+  verificationDuration: string;
+  verificationStart: string;
+  verificationEnded: string;
+  verificationError: string;
+  verificationLoading: string;
   scheduleCalendar: string;
   scheduleGregorian: string;
   scheduleLunar: string;

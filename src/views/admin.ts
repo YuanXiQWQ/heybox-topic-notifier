@@ -1,4 +1,6 @@
 /** @file 复用设置页卡片和表单控件的管理面板，不声明彩蛋候选槽位。 */
+import { renderVerification } from "./admin_verification.ts";
+import type { DetailAlert } from "../services/detail_alert.ts";
 import { getMessages } from "../locales/index.ts";
 import type { AppSettings, UserAccount } from "../models.ts";
 import { accountRole } from "../auth/roles.ts";
@@ -30,6 +32,8 @@ export function renderAdmin(
     account: UserAccount;
     ownerHasTotp?: boolean;
     totpDigits?: number;
+    alert?: DetailAlert;
+    verifyId?: string;
     settings: AppSettings;
     csrfToken: string;
     invitations: Invitation[];
@@ -204,6 +208,9 @@ export function renderAdmin(
     : options.saved
     ? m.adminSaved
     : "";
+  const requested = /^[a-f0-9-]{36}$/.test(options.verifyId ?? "")
+    ? options.verifyId!
+    : "";
   let body = `<div class="admin-panel"><section class="page-heading"><h1>${
     e(m.adminPanel)
   }</h1></section>${
@@ -213,7 +220,38 @@ export function renderAdmin(
       }">${e(status)}</p>`
       : ""
   }
-  <section class="settings-group"><h2>${icon("key", "settings-label-icon")}${
+  ${
+    options.alert
+      ? renderVerification(m, options.alert, csrf, requested)
+      : `<section class="settings-group"><h2>${
+        icon("lock", "settings-label-icon")
+      }${e(m.verificationTitle)}</h2>${
+        !options.ownerHasTotp
+          ? `<a class="button-link" href="/settings#account-two-step-heading">${
+            e(m.accountTotpBind)
+          }</a>`
+          : `<form class="admin-card admin-unlock" method="post" action="/admin/unlock${
+            requested ? "?verify=" + requested : ""
+          }">${csrf}${
+            field(
+              `${m.accountSecondFactorTotp} · ${m.accountTotpCode}`,
+              input(
+                "totpCode",
+                "",
+                "text",
+                `required inputmode="numeric" pattern="[0-9]{${
+                  options.totpDigits ?? 6
+                }}" maxlength="${
+                  options.totpDigits ?? 6
+                }" autocomplete="one-time-code"`,
+              ),
+            )
+          }<button type="submit">${icon("lock", "settings-label-icon")}${
+            e(m.adminConfirmIdentity)
+          }</button></form>`
+      }</section>`
+  }
+  <section class="settings-group"><h2>${
     e(m.invitationCode)
   }</h2><div class="admin-card"><form class="admin-generate" method="post" action="/admin/invitations" data-admin-invitations>${csrf}
   ${
@@ -267,10 +305,8 @@ export function renderAdmin(
       }).join("")
       : `<p class="admin-empty">${e(m.invitationEmpty)}</p>`
   }</div></div></section>`;
-  if (accountRole(options.account) === "superadmin") {
-    body += `<section class="settings-group"><h2>${
-      icon("badge", "settings-label-icon")
-    }${e(m.adminUsers)}</h2>${
+  if (accountRole(options.account) === "superadmin" && options.users) {
+    body += `<section class="settings-group"><h2>${e(m.adminUsers)}</h2>${
       options.users
         ? `<details class="admin-user"><summary>${
           icon("add", "settings-label-icon")
@@ -314,27 +350,7 @@ export function renderAdmin(
         }${
           row("", `<button type="submit">${e(m.adminUserAdd)}</button>`)
         }</dl></form></details>${options.users.map(userCard).join("")}`
-        : !options.ownerHasTotp
-        ? `<a class="button-link" href="/settings#account-two-step-heading">${
-          e(m.accountTotpBind)
-        }</a>`
-        : `<form class="admin-card admin-unlock" method="post" action="/admin/unlock">${csrf}${
-          field(
-            `${m.accountSecondFactorTotp} · ${m.accountTotpCode}`,
-            input(
-              "totpCode",
-              "",
-              "text",
-              `required inputmode="numeric" pattern="[0-9]{${
-                options.totpDigits ?? 6
-              }}" maxlength="${
-                options.totpDigits ?? 6
-              }" autocomplete="one-time-code"`,
-            ),
-          )
-        }<button type="submit">${icon("lock", "settings-label-icon")}${
-          e(m.adminConfirmIdentity)
-        }</button></form>`
+        : ""
     }</section>`;
   }
   body += '</div><script src="/static/admin.js" defer></script>';

@@ -55,11 +55,11 @@ export function createApplication(pollingContext?: PollingContext) {
   };
 
   app.use("*", createSecurityHeadersMiddleware());
-  /** @return {Promise<Response>} 应用页面在认证前可加载的兼容脚本。 */
-  app.get("/static/app-compat.js", async () =>
+  /** @return {Promise<Response>} 认证前可加载的兼容和验证码脚本。 */
+  app.on("GET", ["/static/app-compat.js", "/static/verification-code.js"], async (c) =>
     new Response(
       await Deno.readTextFile(
-        new URL("../static/app-compat.js", import.meta.url),
+        new URL(c.req.path === "/static/verification-code.js" ? "../static/verification-code.js" : "../static/app-compat.js", import.meta.url),
       ),
       {
         headers: {
@@ -212,7 +212,7 @@ export function createApplication(pollingContext?: PollingContext) {
       if (session) c.header("x-app-user", session.userId);
     }
   });
-  app.route("/admin", createAdminRoutes(context.storage, context.config.totp));
+  app.route("/admin", createAdminRoutes(context.storage, context.config.totp, context.source));
   app.route("/api/app-notifications", createWebPushRoutes(context.storage));
   app.route("/", createRoutes(context));
 

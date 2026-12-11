@@ -500,5 +500,16 @@
   "scheduleAbsoluteYear": "ปีคริสต์ศักราชที่ตรงกัน",
   "scheduleChooseYear": "โปรดเลือกปีคริสต์ศักราชที่ตรงกันและวันที่ให้ครบก่อน",
   "schedulePaused": "ไม่ตรวจสอบเป็นระยะ",
-  "scheduleIntervalOutsideRange": "ช่วงห่างยาวเกินกว่าจะตรวจสอบได้หนึ่งครั้งภายในช่วงเวลานี้"
+  "scheduleIntervalOutsideRange": "ช่วงห่างยาวเกินกว่าจะตรวจสอบได้หนึ่งครั้งภายในช่วงเวลานี้",
+  "verificationTitle": "การแจ้งเตือนการยืนยันโพสต์",
+  "verificationBody": "Heybox ต้องการให้ยืนยันว่าเป็นมนุษย์ แหล่งสำรองก็ดึงโพสต์ฉบับเต็มไม่ได้ โปรดยืนยันเพื่อไม่ให้พลาดผลการจับคู่",
+  "verificationMinutes": "ระยะเวลา (นาที)",
+  "verificationRounds": "จำนวนครั้งที่ล้มเหลวติดต่อกัน",
+  "verificationAny": "เงื่อนไขใดเงื่อนไขหนึ่ง",
+  "verificationAll": "ทั้งสองเงื่อนไข",
+  "verificationDuration": "เวลาที่ผ่านไป",
+  "verificationStart": "เริ่มยืนยัน",
+  "verificationEnded": "การแจ้งเตือนสิ้นสุดแล้ว ไม่ต้องยืนยัน",
+  "verificationError": "ยืนยันไม่ได้ โปรดตรวจสอบเซิร์ฟเวอร์หรือลองใหม่ภายหลัง",
+  "verificationLoading": "กำลังเชื่อมต่อกับหน้ายืนยัน…"
 }

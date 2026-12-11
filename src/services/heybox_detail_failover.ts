@@ -40,12 +40,18 @@ export function withDetailFailover(
 /**
  * 为有序出口建立单一缓存、串行队列与共享预算，避免嵌套回退重复计算请求。
  * @param {NamedTopicSource[]} configured 按优先级排列的独立来源，名称不可重复。
- * @param {{requestsPerMinute?: number; now?: () => number}} options 所有出口合计的预算与时钟。
+ * @param {{requestsPerMinute?: number; now?: () => number}} options 所有出口合计的预算、提醒与时钟。
  * @return {TopicSource} 列表沿用首选来源、详情按优先级回退的数据源。
  */
 export function withOrderedDetailFailover(
   configured: NamedTopicSource[],
-  options: { requestsPerMinute?: number; now?: () => number } = {},
+  options: {
+    requestsPerMinute?: number;
+    now?: () => number;
+    monitor?: ReturnType<
+      typeof import("./detail_alert.ts").createDetailMonitor
+    >;
+  } = {},
 ): TopicSource {
   const limit = options.requestsPerMinute ?? 3;
   if (!Number.isInteger(limit) || limit < 1 || limit > 60) {
@@ -100,6 +106,7 @@ export function withOrderedDetailFailover(
       url: `https://www.xiaoheihe.cn/app/bbs/link/${id}`,
       detailsComplete: false,
     };
+    const challenged: string[] = [];
     for (const route of routes) {
       if (availableAt(route) > now()) continue;
       const started = now();
@@ -122,6 +129,7 @@ export function withOrderedDetailFailover(
           result.detailsComplete === true ||
           result.detailUnavailable === "deleted"
         ) {
+          if (result.detailsComplete) await options.monitor?.observe(null);
           route.failures = 0;
           route.retryAt = 0;
           console.info(JSON.stringify({
@@ -134,6 +142,7 @@ export function withOrderedDetailFailover(
           }));
           return result;
         }
+        if (result.detailCaptcha) challenged.push(route.name);
         // 预算排队不是上游故障，保留等待时间，不触发备用请求或出口退避。
         if (
           Number.isFinite(result.detailDeferredUntil) &&
@@ -167,6 +176,7 @@ export function withOrderedDetailFailover(
         retryAt: new Date(route.retryAt).toISOString(),
       }));
     }
+    if (challenged.length) await options.monitor?.observe(challenged);
     return post;
   }
 
@@ -182,6 +192,15 @@ export function withOrderedDetailFailover(
   }, now);
 
   return {
+    verificationPending: options.monitor?.pending,
+    /** @param {string} [name] 仅清除已确认节点的本机退避。 */
+    verificationAccepted(name) {
+      const route = routes.find((r) => r.name === name);
+      if (route) {
+        route.failures = route.retryAt = 0;
+        route.source.verificationAccepted?.();
+      }
+    },
     /**
      * 保持列表来源与调度不变。
      * @param {string} id 话题编号。

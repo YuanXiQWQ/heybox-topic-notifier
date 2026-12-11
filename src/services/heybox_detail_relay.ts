@@ -249,6 +249,23 @@ export function withDetailRelay(
             status: response.status,
           }),
         );
+        if (
+          response.status === 503 &&
+          response.headers.get("x-detail-status") === "show_captcha"
+        ) {
+          return {
+            id,
+            title: "",
+            body: "",
+            excerpt: "",
+            comments: [],
+            commentReplies: [],
+            publishedAt: "",
+            url: "",
+            detailsComplete: false,
+            detailCaptcha: true,
+          };
+        }
         throw new Error("Detail relay unavailable");
       }
       const text = await readLimited(response.body, maxResponseBytes);
@@ -282,6 +299,11 @@ export function withDetailRelay(
   }, now);
   return {
     listRetryAfter: source.listRetryAfter,
+    /** 官方确认已用原身份成功取数，解除本地中继退避。 */
+    verificationAccepted() {
+      retryAt = 0;
+      failures = 0;
+    },
     /**
      * 返回备用出口的独立冷却状态，供主服务避开已受限的出口。
      * @return {number} 剩余冷却秒数。
@@ -310,6 +332,7 @@ export function withDetailRelay(
           return {
             ...original,
             detailsComplete: false,
+            ...(detail.detailCaptcha ? { detailCaptcha: true } : {}),
             ...(detail.detailUnavailable === "deleted"
               ? { detailUnavailable: "deleted" as const }
               : {}),
@@ -333,7 +356,7 @@ export function withDetailRelay(
 }
 
 /**
- * 创建固定帖子查询的鉴权中继；可显式开启列表协议，不接受任意地址或上游 Cookie。
+ * 创建固定帖子查询的鉴权中继；可显式开启列表与私有验证协议，不接受任意地址或上游 Cookie。
  * @param {{token: string; source: Partial<TopicSource>; now?: () => number; lists?: boolean}} options 独立密钥、来源和时钟；开启列表时必须提供列表能力。
  * @return {(request: Request) => Promise<Response>} HTTP 请求处理函数。
  */
@@ -343,6 +366,7 @@ export function createDetailRelayHandler(
     source: Partial<TopicSource>;
     now?: () => number;
     lists?: boolean;
+    verification?: import("./detail_verification.ts").VerificationHandler;
   },
 ) {
   if (options.token.length < 32) {
@@ -385,7 +409,13 @@ export function createDetailRelayHandler(
       return Response.json({ ok: true });
     }
     const isList = options.lists === true && path === "/v1/lists";
-    if (request.method !== "POST" || (path !== "/v1/details" && !isList)) {
+    const verification = path === "/v1/verification"
+      ? options.verification
+      : undefined;
+    if (
+      request.method !== "POST" ||
+      (path !== "/v1/details" && !isList && !verification)
+    ) {
       return new Response("Not found", { status: 404 });
     }
     const authorization = request.headers.get("authorization") ?? "";
@@ -401,6 +431,16 @@ export function createDetailRelayHandler(
       difference |= actual[index] ^ wanted[index];
     }
     if (difference !== 0) return new Response("Unauthorized", { status: 401 });
+    if (verification) {
+      try {
+        const { requireControl } = await import("./detail_verification.ts");
+        return await verification(
+          requireControl(JSON.parse(await readLimited(request.body, 2048))),
+        );
+      } catch {
+        return new Response(null, { status: 503 });
+      }
+    }
     if (isList) {
       let query;
       try {
@@ -470,12 +510,16 @@ export function createDetailRelayHandler(
           headers: { "cache-control": "no-store" },
         });
       }
+      const captcha = post.detailCaptcha;
       if (!validPost(post, id)) {
         const retryAfter = options.source.detailRetryAfter?.() ?? 0;
         return new Response("Upstream details unavailable", {
           status: retryAfter > 0 ? 503 : 422,
           headers: retryAfter > 0
-            ? { "retry-after": String(Math.min(900, Math.ceil(retryAfter))) }
+            ? {
+              "retry-after": String(Math.min(900, Math.ceil(retryAfter))),
+              ...(captcha ? { "x-detail-status": "show_captcha" } : {}),
+            }
             : {},
         });
       }

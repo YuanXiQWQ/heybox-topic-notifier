@@ -500,5 +500,16 @@
   "scheduleAbsoluteYear": "Соответствующий год нашей эры",
   "scheduleChooseYear": "Сначала укажите соответствующий год нашей эры и полную дату",
   "schedulePaused": "Без опроса",
-  "scheduleIntervalOutsideRange": "Интервал слишком велик для выполнения хотя бы одного опроса в этом периоде"
+  "scheduleIntervalOutsideRange": "Интервал слишком велик для выполнения хотя бы одного опроса в этом периоде",
+  "verificationTitle": "Уведомления о проверке публикаций",
+  "verificationBody": "Heybox требует подтвердить, что вы человек. Резервные источники тоже не получили полные тексты. Пройдите проверку, чтобы не пропустить совпадения.",
+  "verificationMinutes": "Длительность (минуты)",
+  "verificationRounds": "Ошибок подряд",
+  "verificationAny": "Любое условие",
+  "verificationAll": "Оба условия",
+  "verificationDuration": "Прошло времени",
+  "verificationStart": "Начать проверку",
+  "verificationEnded": "Уведомление больше не актуально. Проверка не нужна.",
+  "verificationError": "Проверка недоступна. Проверьте сервер или повторите попытку позже.",
+  "verificationLoading": "Подключение к проверке…"
 }

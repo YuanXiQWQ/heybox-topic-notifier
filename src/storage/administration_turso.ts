@@ -1,4 +1,5 @@
 /** @file Turso 中账号管理与一次性邀请码的事务实现。 */
+import { defaultAlert, type DetailAlert } from "../services/detail_alert.ts";
 import type { InStatement, ResultSet } from "@libsql/client";
 import { accountRole } from "../auth/roles.ts";
 import type {
@@ -133,6 +134,35 @@ export function createTursoAdministration(
     return rows;
   }
   return {
+    /** @return {Promise<DetailAlert>} 读取唯一的全站提醒。 */
+    async readAlert(): Promise<DetailAlert> {
+      const row =
+        (await execute("SELECT value_json FROM detail_alert WHERE id=1"))
+          .rows[0];
+      return row ? JSON.parse(String(row.value_json)) : defaultAlert();
+    },
+    /**
+     * @param {DetailAlert} state 下一个版本。
+     * @param {string} [actor] 操作账号。
+     * @return {Promise<boolean>} 原子写入结果。
+     */
+    async writeAlert(state, actor) {
+      return await commit([
+        ...(actor ? [authorize(actor, false)] : []),
+        state.version === 1
+          ? {
+            sql:
+              "INSERT INTO detail_alert (id,version,value_json) VALUES (1,1,?)",
+            args: [JSON.stringify(state)],
+          }
+          : {
+            sql:
+              "UPDATE detail_alert SET version=?, value_json=? WHERE id=1 AND version=?",
+            args: [state.version, JSON.stringify(state), state.version - 1],
+          },
+        changed(),
+      ]) === "ok";
+    },
     /** @param {import("./administration_types.ts").AdministrationSnapshot} snapshot 权威提交结果；禁止旧版本恢复权限或已删除账号。 */
     async applySnapshot(snapshot) {
       const rows: InStatement[] = [];

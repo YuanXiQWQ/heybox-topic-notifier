@@ -357,3 +357,87 @@ Deno.test("failed registration retains old identity and persists cooldown before
   await source.getPostDetails(post);
   assertEquals(f.counts().calls, 0);
 });
+
+Deno.test("隔离会话绑定原节点与挑战，只接受受限输入，回执不会传到面板", async () => {
+  const { sdkVerification, requireControl, privateVerification } = await import(
+    "./detail_verification.ts"
+  );
+  const { createDetailRelayHandler } = await import("./heybox_detail_relay.ts");
+  const { assertThrows } = await import("@std/assert");
+  const f = fixture();
+  f.status("show_captcha");
+  const lifecycle: { verifying?: () => boolean } = {};
+  const sdk = createHostedSdkDetails({
+    ...f.options,
+    verifying: () => lifecycle.verifying?.() ?? false,
+  });
+  await sdk.getPostDetails(post);
+  const session = "a".repeat(64);
+  const token = crypto.randomUUID();
+  let confirmed = 0;
+  const verification = sdkVerification(f.options.captcha, (value) => {
+    confirmed++;
+    return sdk.confirmCaptcha(value);
+  }, {
+    local: true,
+    token: crypto.randomUUID(),
+    url: "http://127.0.0.1:28794",
+    fetchFn: (_url, init) => {
+      const command = JSON.parse(String(init?.body));
+      if (command.op === "frame") {
+        return Promise.resolve(
+          Response.json({
+            proof: {
+              ticket: "t".repeat(64),
+              randstr: "official",
+              receivedAt: f.options.now(),
+            },
+          }),
+        );
+      }
+      return Promise.resolve(Response.json({ ready: true }));
+    },
+  }, lifecycle);
+  const handler = createDetailRelayHandler({
+    token,
+    source: sdk,
+    verification,
+  });
+  const relay = privateVerification({
+    url: "http://127.0.0.1:8788",
+    token,
+    local: true,
+    fetchFn: (url, init) => handler(new Request(url, init)),
+  });
+  assertEquals(
+    (await handler(
+      new Request("http://localhost/v1/verification", { method: "POST" }),
+    )).status,
+    401,
+  );
+  assertThrows(() =>
+    requireControl({ session, op: "navigate", url: "https://example.com" })
+  );
+  assertThrows(() =>
+    requireControl({
+      session,
+      op: "input",
+      input: { kind: "move", x: 1000, y: 0 },
+    })
+  );
+  assertEquals((await relay({ op: "start", session })).ok, true);
+  assertEquals(
+    (await relay({ op: "start", session: "b".repeat(64) })).status,
+    409,
+  );
+  f.status("ok");
+  f.advance(901000);
+  assertEquals((await sdk.getPostDetails(post)).detailsComplete, false);
+  assertEquals(f.counts().calls, 1);
+  const final = await relay({ op: "frame", session });
+  assertEquals(await final.json(), { accepted: true, ready: false });
+  assertEquals(confirmed, 1);
+  assertEquals((await relay({ op: "frame", session })).status, 409);
+  assertEquals(f.options.captcha.read(), null);
+  assertEquals(sdk.detailRetryAfter(), 0);
+});

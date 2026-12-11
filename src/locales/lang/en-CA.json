@@ -500,5 +500,16 @@
   "scheduleAbsoluteYear": "Corresponding CE year",
   "scheduleChooseYear": "Choose the corresponding CE year and a complete date first",
   "schedulePaused": "No polling",
-  "scheduleIntervalOutsideRange": "The interval is too long to complete a poll within this time range"
+  "scheduleIntervalOutsideRange": "The interval is too long to complete a poll within this time range",
+  "verificationTitle": "Post verification alerts",
+  "verificationBody": "Heybox requires human verification. Backup sources could not retrieve full posts, so some matches may be missed. Complete verification to resume matching.",
+  "verificationMinutes": "Duration (minutes)",
+  "verificationRounds": "Consecutive failures",
+  "verificationAny": "Either condition",
+  "verificationAll": "Both conditions",
+  "verificationDuration": "Elapsed time",
+  "verificationStart": "Start verification",
+  "verificationEnded": "This alert has ended. No verification is needed.",
+  "verificationError": "Verification is unavailable. Check the server or try again later.",
+  "verificationLoading": "Connecting to verification…"
 }

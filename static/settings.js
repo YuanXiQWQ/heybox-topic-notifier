@@ -58,14 +58,6 @@ const successStatusDurationMs = 3000;
  */
 const transientStatusTimers = new WeakMap();
 /**
- * 当前密码输入停止后触发自动验证的等待时间。
- */
-const accountPasswordVerifyDelayMs = 650;
-/**
- * 邮箱验证码输入停止后触发自动校验的等待时间。
- */
-const emailBindingVerifyDelayMs = 650;
-/**
  * 邮箱再认证验证码允许重新发送前的等待秒数。
  */
 const reauthEmailResendDelaySeconds = 60;
@@ -1610,7 +1602,6 @@ function initAccountSettings() {
   let transitionToken = 0;
   let pendingAccountModePointerMode = '';
   let passkeyReauthToken = 0;
-  let currentPasswordVerifyTimer;
   let currentPasswordVerifyController;
   let currentPasswordVerifyToken = 0;
 
@@ -1685,7 +1676,16 @@ function initAccountSettings() {
     reauthVerified = false;
     lockAccountTargets();
     clearInlineStatus(currentPasswordStatus);
-    scheduleCurrentPasswordVerification();
+    cancelCurrentPasswordVerification();
+  });
+
+  form.querySelector('[data-account-verify-password]')?.addEventListener('click', () => {
+    if (!currentPasswordInput.disabled && !currentPasswordRow.hidden) void verifyCurrentPassword(true);
+  });
+  currentPasswordInput.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || event.isComposing || currentPasswordInput.disabled || currentPasswordRow.hidden) return;
+    event.preventDefault();
+    void verifyCurrentPassword(true);
   });
 
   currentPasswordInput.addEventListener('blur', (event) => {
@@ -1714,7 +1714,7 @@ function initAccountSettings() {
         : null;
     const editorControl = target instanceof Element
         ? target.closest(
-            '[data-account-password-fallback-button], [data-account-passkey-retry-button], [data-account-cancel-button], [data-account-save-button]',
+            '[data-account-verify-password], [data-account-password-fallback-button], [data-account-passkey-retry-button], [data-account-cancel-button], [data-account-save-button]',
         )
         : null;
     pendingAccountModePointerMode = modeButton instanceof HTMLElement
@@ -2188,25 +2188,9 @@ function initAccountSettings() {
     });
   }
 
-  /**
-   * 安排当前密码自动验证。
-   */
-  function scheduleCurrentPasswordVerification() {
-    cancelCurrentPasswordVerification();
-    if (!currentPasswordInput.value) {
-      return;
-    }
-
-    currentPasswordVerifyTimer = setTimeout(() => {
-      void verifyCurrentPassword();
-    }, accountPasswordVerifyDelayMs);
-  }
-
-  /**
-   * 取消等待中或进行中的当前密码验证。
-   */
+  /** 取消进行中的当前密码验证，输入时不发送密码。 */
   function cancelCurrentPasswordVerification() {
-    clearTimeout(currentPasswordVerifyTimer);
+    currentPasswordVerifyToken++;
     currentPasswordVerifyController?.abort();
     currentPasswordVerifyController = undefined;
   }
@@ -2344,6 +2328,7 @@ function initAccountSettings() {
       return false;
     }
 
+    if (currentPasswordVerifyController) return false;
     const submittedPassword = currentPasswordInput.value;
     const token = ++currentPasswordVerifyToken;
     currentPasswordVerifyController?.abort();
@@ -2401,6 +2386,8 @@ function initAccountSettings() {
           'error',
       );
       return false;
+    } finally {
+      if (token === currentPasswordVerifyToken) currentPasswordVerifyController = undefined;
     }
   }
 
@@ -2950,7 +2937,6 @@ function initEmailBinding() {
   const sendStatus = scope.querySelector('[data-email-send-status]');
   const verifyStatus = scope.querySelector('[data-email-verify-status]');
   const turnstileWidget = form.querySelector('[data-turnstile-widget]');
-  let emailBindingVerifyTimer;
   let emailBindingVerifyController;
   let emailBindingVerifyToken = 0;
   let emailBindingTransitionToken = 0;
@@ -2994,7 +2980,7 @@ function initEmailBinding() {
 
   codeInput.addEventListener('input', () => {
     clearInlineStatus(verifyStatus);
-    scheduleEmailBindingVerification();
+    cancelEmailBindingVerification();
   });
 
   form.addEventListener('submit', (event) => {
@@ -3143,25 +3129,9 @@ function initEmailBinding() {
     return ready;
   }
 
-  /**
-   * 安排一次邮箱验证码自动校验。
-   */
-  function scheduleEmailBindingVerification() {
-    cancelEmailBindingVerification();
-    if (!codeInput.value.trim()) {
-      return;
-    }
-
-    emailBindingVerifyTimer = setTimeout(() => {
-      void verifyEmailBindingCode();
-    }, emailBindingVerifyDelayMs);
-  }
-
-  /**
-   * 取消等待中或进行中的邮箱验证码校验。
-   */
+  /** 取消进行中的邮箱验证码校验。 */
   function cancelEmailBindingVerification() {
-    clearTimeout(emailBindingVerifyTimer);
+    emailBindingVerifyToken++;
     emailBindingVerifyController?.abort();
     emailBindingVerifyController = undefined;
   }
@@ -3203,6 +3173,7 @@ function initEmailBinding() {
       return false;
     }
 
+    if (emailBindingVerifyController) return false;
     const submittedEmail = emailInput.value;
     const submittedCode = codeInput.value;
     const submittedVerificationId = verificationIdInput.value;
@@ -3257,6 +3228,8 @@ function initEmailBinding() {
           'error',
       );
       return false;
+    } finally {
+      if (token === emailBindingVerifyToken) emailBindingVerifyController = undefined;
     }
   }
 
@@ -3760,6 +3733,7 @@ function initReauthSection(section) {
   }
 
   if (totpForm instanceof HTMLFormElement) {
+    totpForm.dataset.codeReady = 'true';
     bindReauthForm(
         totpForm,
         section.dataset.reauthTotpUrl || '/account/reauth/totp',
@@ -3768,6 +3742,7 @@ function initReauthSection(section) {
   }
 
   if (recoveryCodeForm instanceof HTMLFormElement) {
+    recoveryCodeForm.dataset.codeReady = 'true';
     bindReauthForm(
         recoveryCodeForm,
         section.dataset.reauthRecoveryCodeUrl ||
@@ -4024,6 +3999,7 @@ function initEmailReauthForm(section, form, globalStatus) {
     }
   });
 
+  form.dataset.codeReady = 'true';
   codeInput.addEventListener('input', () => {
     clearInlineStatus(status);
   });
@@ -4240,6 +4216,8 @@ async function performPasskeyReauth(section) {
  * @return {Promise<void>} 提交完成后的 Promise。
  */
 async function submitReauthForm(section, form, url, status, globalStatus) {
+  if (form.dataset.codePending) return;
+  form.dataset.codePending = 'true';
   const attempt = nextReauthAttempt(section);
   try {
     const response = await fetch(url, {
@@ -4263,6 +4241,8 @@ async function submitReauthForm(section, form, url, status, globalStatus) {
     if (section.dataset.reauthAttempt === attempt) {
       setReauthFailure(section, status);
     }
+  } finally {
+    delete form.dataset.codePending;
   }
 }
 
