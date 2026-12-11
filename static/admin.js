@@ -1,4 +1,10 @@
 /** @file 管理表单的本地时间转换与重复提交反馈。 */
+/** 成功反馈与设置页保持相同的展示时间。 */
+const adminSuccessDurationMs = 3000;
+/** 服务端表单跳转后呈现的成功提示。 */
+const savedFeedback = document.querySelector('.admin-panel > .inline-action-status[role="status"]');
+if (savedFeedback) setTimeout(() => savedFeedback.remove(), adminSuccessDurationMs);
+
 for (const form of document.querySelectorAll('.admin-panel form')) {
   form.addEventListener('submit', () => {
     const expires = form.querySelector('input[name="expiresAt"]');
@@ -33,7 +39,7 @@ function initVerificationSettings(form, refresh) {
   const fields = form.elements;
   const status = form.querySelector('[data-autosave-status]');
   const mode = form.querySelector('[data-mode]');
-  let timer, pending, navigationRevision = 0;
+  let timer, statusTimer, pending, navigationRevision = 0;
 
   /** @return {string} 当前可提交字段的快照。 */
   function snapshot() {
@@ -55,8 +61,10 @@ function initVerificationSettings(form, refresh) {
    * @param {string} state 反馈的视觉状态。
    */
   function showStatus(text, state) {
+    clearTimeout(statusTimer);
     status.textContent = text;
     status.dataset.state = state;
+    if (state === 'success') statusTimer = setTimeout(() => showStatus('', ''), adminSuccessDurationMs);
   }
 
   /**
