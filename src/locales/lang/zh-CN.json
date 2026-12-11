@@ -500,5 +500,16 @@
   "scheduleAbsoluteYear": "对应的公元年份",
   "scheduleChooseYear": "请先指定对应的公元年份和完整日期",
   "schedulePaused": "不进行轮询",
-  "scheduleIntervalOutsideRange": "有效区间内无法完成至少一次轮询"
+  "scheduleIntervalOutsideRange": "有效区间内无法完成至少一次轮询",
+  "verificationTitle": "详情验证提醒",
+  "verificationBody": "小黑盒要求人机验证，备用线路也未能补全帖子详情，可能漏报。请完成验证以恢复匹配。",
+  "verificationMinutes": "持续时间（分钟）",
+  "verificationRounds": "连续失败次数",
+  "verificationAny": "满足任一条件",
+  "verificationAll": "同时满足",
+  "verificationDuration": "已持续",
+  "verificationStart": "开始验证",
+  "verificationEnded": "本次提醒已结束，无需验证。",
+  "verificationError": "暂时无法验证。请检查节点是否可用或稍后重试。",
+  "verificationLoading": "正在连接验证页面…"
 }

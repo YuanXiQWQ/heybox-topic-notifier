@@ -245,6 +245,7 @@ export function renderLayout(options: {
     )
   }
     <script src="/static/app-compat.js" defer></script>
+    <script src="/static/verification-code.js" defer></script>
     <script src="/static/app-native.js" defer></script>
     <script src="/static/app-navigation.js?v=20261114-instant-navigation" defer></script>
     <script src="/static/app-device-settings.js" defer></script>

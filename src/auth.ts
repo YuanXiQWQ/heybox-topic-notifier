@@ -1248,6 +1248,7 @@ export function createAuthRoutes(
     const csrf = csrfTokenForRequest(c.req.header("cookie"), c.req.url);
     return withCsrfCookie(
       c.html(renderMfaPage({
+        totpDigits: config.totp.digits,
         action: mfaPagePath(locale, challenge.id, returnTo),
         challenge,
         csrfToken: csrf.token,
@@ -3661,6 +3662,7 @@ function renderAuthPage(options: {
     <link rel="icon" href="/favicon.ico" type="image/png">
     <link rel="stylesheet" href="/static/app.css?v=20261119-examples">
     <script src="/static/app-compat.js" defer></script>
+    <script src="/static/verification-code.js" defer></script>
     <script src="/static/theme-compat.js" defer></script>
     <script src="/static/tooltip.js" defer></script>
     ${
@@ -4484,6 +4486,7 @@ function mfaExpiredLoginRedirect(
 }
 
 function renderMfaPage(options: {
+  totpDigits: number;
   action: string;
   challenge: PendingMfaChallenge;
   csrfToken: string;
@@ -4543,6 +4546,7 @@ function renderMfaPage(options: {
     <link rel="icon" href="/favicon.ico" type="image/png">
     <link rel="stylesheet" href="/static/app.css?v=20261119-examples">
     <script src="/static/app-compat.js" defer></script>
+    <script src="/static/verification-code.js" defer></script>
     <script src="/static/theme-compat.js" defer></script>
     <script src="/static/tooltip.js" defer></script>
     <style>
@@ -4956,6 +4960,7 @@ function renderMfaPasskeyForm(options: {
  * @return 验证器动态码表单 HTML。
  */
 function renderMfaTotpForm(options: {
+  totpDigits: number;
   action: string;
   challenge: PendingMfaChallenge;
   csrfToken: string;
@@ -4983,7 +4988,7 @@ function renderMfaTotpForm(options: {
               type="text"
               dir="ltr"
               inputmode="numeric"
-              pattern="[0-9]{6}"
+              pattern="[0-9]{${options.totpDigits}}"
               autocomplete="one-time-code"
               data-mfa-totp-code-input
               required

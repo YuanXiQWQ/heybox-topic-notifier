@@ -500,5 +500,16 @@
   "scheduleAbsoluteYear": "對應的西元年份",
   "scheduleChooseYear": "請先指定對應的西元年份和完整日期",
   "schedulePaused": "不進行輪詢",
-  "scheduleIntervalOutsideRange": "有效區間內無法完成至少一次輪詢"
+  "scheduleIntervalOutsideRange": "有效區間內無法完成至少一次輪詢",
+  "verificationTitle": "詳情驗證提醒",
+  "verificationBody": "小黑盒要求人機驗證，備用線路也無法取得完整貼文，可能漏報。請完成驗證以恢復比對。",
+  "verificationMinutes": "持續時間（分鐘）",
+  "verificationRounds": "連續失敗次數",
+  "verificationAny": "符合任一條件",
+  "verificationAll": "同時符合",
+  "verificationDuration": "已持續",
+  "verificationStart": "開始驗證",
+  "verificationEnded": "本次提醒已結束，無須驗證。",
+  "verificationError": "暫時無法驗證。請檢查節點是否可用或稍後再試。",
+  "verificationLoading": "正在連線至驗證頁面…"
 }

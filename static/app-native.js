@@ -91,7 +91,7 @@
       if (userId && document.body.dataset.appUserId !== userId) return;
       if (
           !['back', 'background'].includes(target) &&
-          !['/', '/history', '/about'].includes(target)
+          !['/', '/history', '/about'].includes(target) && !/^\/admin\?verify=[a-f0-9-]{36}$/.test(target)
       ) throw new Error('Invalid application route');
       await globalThis.applicationSync?.prepareForExit();
       if (

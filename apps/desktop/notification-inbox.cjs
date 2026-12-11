@@ -135,7 +135,7 @@ function createNotificationInbox({webSession, device, origin, Notification, icon
     }
     let cursor = binding.cursor;
     const events = [], ids = new Set(binding.seen), posts = new Set();
-    // 一次补取最多十页，所有可见积压合为一条系统通知。
+    // 一次补取最多十页，帖子合并为一条通知，验证提醒保留独立入口。
     for (let page = 0; page < 10; page++) {
       const batch = await readNotifications(cursor);
       const fingerprint = await sessionFingerprint();
@@ -166,7 +166,12 @@ function createNotificationInbox({webSession, device, origin, Notification, icon
       await disableNotifications();
       return;
     }
-    if (events.length) {
+    // 验证提醒独立显示，和命中同时到达也保留管理员入口。
+    /** @param {object} item 收件箱事件。 @return {boolean} 是否为站内验证提醒。 */
+    const isVerification = (item) => item.kind === 'service' && /^\/admin\?verify=[a-f0-9-]{36}$/.test(item.path);
+    const groups = [events.filter(item => !isVerification(item)), ...events.filter(isVerification).map(item => [item])];
+    for (const events of groups) {
+      if (!events.length) continue;
       const event = events[0];
       const current = await sessionFingerprint();
       if (device.value.notifications !== binding) return;
@@ -183,7 +188,7 @@ function createNotificationInbox({webSession, device, origin, Notification, icon
       // 旧收件箱用 /history 表示命中，点击后仍应打开待处理的工作区。
       const opensWorkspace = events.length > 1 || event.kind === 'match' ||
           (!event.kind && event.path === '/history');
-      const route = opensWorkspace ? '/' : event.path;
+      const route = opensWorkspace || !(isVerification(event) || event.path === '/settings') ? '/' : event.path;
       notification.on('click', async () => {
         try {
           const current = await sessionFingerprint();

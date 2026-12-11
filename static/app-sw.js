@@ -498,12 +498,12 @@ async function showApplicationNotification(event) {
     const response = await fetch(
         `/api/app-notifications/status?device=${
             encodeURIComponent(payload.deviceId)
-        }`,
+        }${payload.path?.startsWith("/admin") ? "&verification=1" : ""}`,
         {credentials: 'include', cache: 'no-store', redirect: 'error'},
     );
     if (!response.ok) return;
     const status = await response.json();
-    if (status.userId !== payload.userId || !status.enabled) return;
+    if (status.userId !== payload.userId || !status.enabled || (payload.path?.startsWith("/admin") && !status.administrator)) return;
     // 此脚本运行于 Service Worker，self 的能力及 importScripts 导入对象由该宿主提供。
     // noinspection JSUnresolvedReference
     await self.registration.showNotification(payload.title.slice(0, 120), {
@@ -539,7 +539,7 @@ async function openApplicationNotification(data) {
     const requested = new URL(data?.path || '/', self.location.origin);
     if (
         requested.origin === self.location.origin &&
-        ['/', '/history'].includes(requested.pathname)
+        (['/', '/history'].includes(requested.pathname) || /^\/admin\?verify=[a-f0-9-]{36}$/.test(data?.path || ''))
     ) url = requested;
   } catch {
     // 无效路径使用工作区首页。

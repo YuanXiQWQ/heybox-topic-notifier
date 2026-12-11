@@ -6,10 +6,11 @@ import type { InStatement } from "@libsql/client";
 /**
  * 当前 Turso schema 版本。
  */
-export const TURSO_SCHEMA_VERSION = 12;
-/** 具备稳定游标和事件唯一键的原生通知收件箱。 */
+export const TURSO_SCHEMA_VERSION = 13;
+/** 管理员、全站故障状态和具备稳定游标的原生通知收件箱。 */
 const nativeNotificationSchema = [
   `CREATE TABLE IF NOT EXISTS invitations (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, value_json TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS detail_alert (id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL, value_json TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS admin_temporary (id TEXT PRIMARY KEY, expires_at TEXT NOT NULL, value_json TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS admin_temporary_expiry ON admin_temporary(expires_at)`,
   `CREATE TABLE IF NOT EXISTS administration_guard (ok INTEGER NOT NULL CHECK(ok=1))`,

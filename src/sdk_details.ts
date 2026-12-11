@@ -9,6 +9,7 @@ import {
 import { createSdkRuntime } from "./services/heybox_sdk_runtime.ts";
 import { createSdkRefresher } from "./services/heybox_sdk_registration.ts";
 import { createHostedSdkDetails } from "./services/heybox_sdk_details.ts";
+import { sdkVerification } from "./services/detail_verification.ts";
 import { openSdkCaptcha } from "./services/heybox_sdk_captcha.ts";
 
 /**
@@ -73,7 +74,9 @@ async function main(): Promise<void> {
         directory,
         identity.read().bindingId,
       );
+      const lifecycle: { verifying?: () => boolean } = {};
       const source = createHostedSdkDetails({
+        verifying: () => lifecycle.verifying?.() ?? false,
         identity,
         checkpoint,
         captcha,
@@ -119,6 +122,7 @@ async function main(): Promise<void> {
         if (!accepted) Deno.exitCode = 1;
         return;
       }
+      const workerToken = Deno.env.get("HEYBOX_VERIFICATION_TOKEN");
       const server = Deno.serve(
         {
           hostname: "127.0.0.1",
@@ -131,6 +135,13 @@ async function main(): Promise<void> {
         createDetailRelayHandler({
           token: Deno.env.get("HEYBOX_GUEST_DETAIL_TOKEN") ?? "",
           source,
+          verification: workerToken
+            ? sdkVerification(captcha, source.confirmCaptcha, {
+              url: "http://127.0.0.1:28794",
+              token: workerToken,
+              local: true,
+            }, lifecycle)
+            : undefined,
         }),
       );
       /** 等待在途请求结束后关闭，身份和冷却锁由外层统一释放。 */

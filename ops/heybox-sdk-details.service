@@ -12,13 +12,14 @@ User=heybox-sdk
 Group=heybox-sdk
 WorkingDirectory=/opt/heybox-sdk-details/current
 EnvironmentFile=/etc/heybox-topic-notifier/native-details.env
+EnvironmentFile=-/etc/heybox-topic-notifier/verification.env
 Environment=HEYBOX_SDK_STATE_DIR=/var/lib/heybox-sdk-details
 Environment=HEYBOX_SDK_RUNTIME_DIR=/opt/heybox-sdk-details/current/tools/native-sdk
 Environment=HEYBOX_SDK_LIBRARY=/opt/heybox-sdk-details/libsmsdk.so
 Environment=HEYBOX_SDK_JAVA=/usr/bin/java
 Environment=DENO_DIR=/var/cache/heybox-sdk-details
 Environment=HOME=/var/lib/heybox-sdk-details
-ExecStart=/usr/local/bin/deno run --cached-only --frozen --allow-sys=uid --allow-net=api.xiaoheihe.cn,fp-it.fengkongcloud.com,127.0.0.1:8788 --allow-env=HEYBOX_SDK_STATE_DIR,HEYBOX_SDK_RUNTIME_DIR,HEYBOX_SDK_LIBRARY,HEYBOX_SDK_JAVA,HEYBOX_GUEST_DETAIL_TOKEN --allow-read=/opt/heybox-sdk-details,/var/lib/heybox-sdk-details --allow-write=/var/lib/heybox-sdk-details --allow-run=/usr/bin/java src/sdk_details.ts
+ExecStart=/usr/local/bin/deno run --cached-only --frozen --allow-sys=uid --allow-net=api.xiaoheihe.cn,fp-it.fengkongcloud.com,127.0.0.1:8788,127.0.0.1:28794 --allow-env=HEYBOX_VERIFICATION_TOKEN,HEYBOX_SDK_STATE_DIR,HEYBOX_SDK_RUNTIME_DIR,HEYBOX_SDK_LIBRARY,HEYBOX_SDK_JAVA,HEYBOX_GUEST_DETAIL_TOKEN --allow-read=/opt/heybox-sdk-details,/var/lib/heybox-sdk-details --allow-write=/var/lib/heybox-sdk-details --allow-run=/usr/bin/java src/sdk_details.ts
 Restart=on-failure
 RestartSec=15
 TimeoutStopSec=75

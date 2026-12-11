@@ -500,5 +500,16 @@
   "scheduleAbsoluteYear": "سال میلادی متناظر",
   "scheduleChooseYear": "ابتدا سال میلادی متناظر و تاریخ کامل را انتخاب کنید",
   "schedulePaused": "بدون بررسی دوره‌ای",
-  "scheduleIntervalOutsideRange": "فاصله برای انجام یک بررسی در این بازه زمانی بیش از حد طولانی است"
+  "scheduleIntervalOutsideRange": "فاصله برای انجام یک بررسی در این بازه زمانی بیش از حد طولانی است",
+  "verificationTitle": "هشدارهای تأیید پست‌ها",
+  "verificationBody": "‏Heybox به تأیید انسانی نیاز دارد. منابع پشتیبان هم نتوانستند متن کامل پست‌ها را دریافت کنند. برای از دست ندادن نتایج، تأیید را کامل کنید.",
+  "verificationMinutes": "مدت (دقیقه)",
+  "verificationRounds": "خطاهای پیاپی",
+  "verificationAny": "یکی از شرط‌ها",
+  "verificationAll": "هر دو شرط",
+  "verificationDuration": "زمان سپری‌شده",
+  "verificationStart": "شروع تأیید",
+  "verificationEnded": "این هشدار پایان یافته و نیازی به تأیید نیست.",
+  "verificationError": "تأیید در دسترس نیست. سرور را بررسی کنید یا بعداً دوباره تلاش کنید.",
+  "verificationLoading": "در حال اتصال به صفحهٔ تأیید…"
 }

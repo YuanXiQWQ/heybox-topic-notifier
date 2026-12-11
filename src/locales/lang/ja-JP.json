@@ -500,5 +500,16 @@
   "scheduleAbsoluteYear": "対応する西暦年",
   "scheduleChooseYear": "先に対応する西暦年と年月日を全て指定してください",
   "schedulePaused": "定期確認を停止",
-  "scheduleIntervalOutsideRange": "指定期間内に定期確認を1回実行できる間隔を超えています"
+  "scheduleIntervalOutsideRange": "指定期間内に定期確認を1回実行できる間隔を超えています",
+  "verificationTitle": "投稿詳細の認証通知",
+  "verificationBody": "小黒盒で本人確認が必要です。予備の接続先でも投稿詳細を取得できず、通知が漏れる可能性があります。認証を完了してください。",
+  "verificationMinutes": "継続時間（分）",
+  "verificationRounds": "連続失敗回数",
+  "verificationAny": "いずれかの条件",
+  "verificationAll": "両方の条件",
+  "verificationDuration": "経過時間",
+  "verificationStart": "認証開始",
+  "verificationEnded": "今回の通知は終了しました。認証は不要です。",
+  "verificationError": "認証できません。サーバーを確認するか、しばらくしてから再試行してください。",
+  "verificationLoading": "認証画面に接続中…"
 }

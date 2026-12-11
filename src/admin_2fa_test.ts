@@ -96,6 +96,7 @@ async function fixture(backend: "kv" | "turso") {
   async function isUnlocked(cookie: string): Promise<boolean> {
     const response = await app.request("/admin", { headers: { cookie } });
     assertEquals(response.headers.get("cache-control"), "no-store, private");
+    assertEquals(response.headers.get("referrer-policy"), "same-origin");
     return (await response.text()).includes('name="role"');
   }
   /** 关闭隔离存储。 */
@@ -249,3 +250,199 @@ for (const backend of ["kv", "turso"] as const) {
     }
   });
 }
+
+for (const backend of ["kv", "turso"] as const) {
+  Deno.test(
+    backend + " 全站验证码提醒遵守权限、阈值、跨账号去重与恢复",
+    async () => {
+      const f = await fixture(backend);
+      try {
+        const { createDetailMonitor, visibleIncident } = await import(
+          "./services/detail_alert.ts"
+        );
+        const store = f.storage.administration!;
+        const cookie = await f.session();
+        const headers = { cookie };
+        const status = "/admin/verification/status";
+        /**
+         * @param {string} path 管理路径。
+         * @param {Record<string,string>} values 表单。
+         * @param {boolean} autosave 是否使用自动保存响应。
+         * @return {Promise<Response>} 写入响应。
+         */
+        const post = (
+          path: string,
+          values: Record<string, string>,
+          autosave = false,
+        ) =>
+          Promise.resolve(
+            f.app.request("/admin/verification/" + path, {
+              method: "POST",
+              headers: autosave ? { ...headers, "x-autosave": "1" } : headers,
+              body: new URLSearchParams({
+                csrfToken: testCsrfToken,
+                ...values,
+              }),
+            }),
+          );
+        assertEquals((await f.app.request(status, { headers })).status, 403);
+        assertEquals((await post("control", { op: "start" })).status, 403);
+        assertEquals(
+          (await post("settings", { mode: "any" }, true)).status,
+          403,
+        );
+        assertEquals(
+          (await f.unlock(cookie, {
+            totpCode: await generateTotpCode(f.secret, f.totp),
+          })).status,
+          303,
+        );
+        assertEquals(
+          (await post(
+            "settings",
+            { mode: "any", time: "on", minutes: "0" },
+            true,
+          ))
+            .status,
+          400,
+        );
+        assertEquals(
+          (await post("settings", {
+            mode: "all",
+            time: "on",
+            minutes: "15",
+            count: "on",
+            rounds: "2",
+            notify: "on",
+          }, true)).status,
+          204,
+        );
+        await f.storage.saveAccount({
+          ...f.account,
+          id: "guest",
+          username: "guest",
+          role: "user",
+        });
+        const snapshot = await store.readAlert();
+        assertEquals(
+          await store.writeAlert(
+            { ...snapshot, version: snapshot.version + 1 },
+            "guest",
+          ),
+          false,
+        );
+        let now = Date.now() - 1200000;
+        const sent: string[] = [];
+        const monitor = createDetailMonitor(f.storage, {
+          sendService: (message, settings, user) => {
+            assertEquals(settings.notificationProvider, "disabled");
+            sent.push(user + message.path);
+            return Promise.resolve({ provider: "disabled", sent: true });
+          },
+        }, () => now);
+        monitor.begin();
+        await monitor.observe(["oracle"]);
+        await monitor.observe(["aliyun"]);
+        await monitor.flush();
+        assertEquals((await store.readAlert()).incident?.count, 1);
+        now += 1000000;
+        await monitor.flush();
+        assertEquals(sent.length, 0);
+        monitor.begin();
+        await monitor.observe(["oracle"]);
+        await monitor.flush();
+        const incident = visibleIncident(await store.readAlert(), now)!;
+        assertEquals(incident.count, 2);
+        assertEquals(incident.nodes, ["oracle", "aliyun"]);
+        assertEquals(sent, ["owner/admin?verify=" + incident.id]);
+        assertEquals(
+          (await (await f.app.request(status, { headers })).json()).id,
+          incident.id,
+        );
+        assertEquals(
+          (await post("control", { op: "start", id: crypto.randomUUID() }))
+            .status,
+          410,
+        );
+        const html = await (await f.app.request("/admin", { headers })).text();
+        assert(!html.includes("/admin/verification/dismiss"));
+        assertEquals(html.match(/data-verify-link/g)?.length, 1);
+        assert(
+          html.includes(
+            'href="/admin?verify=' + incident.id + '" data-verify-link',
+          ),
+        );
+        const verificationHtml =
+          await (await f.app.request("/admin?verify=" + incident.id, {
+            headers,
+          })).text();
+        assert(
+          verificationHtml.includes('data-requested="' + incident.id + '"'),
+        );
+        assert(
+          verificationHtml.includes('class="admin-card verification-view"'),
+        );
+        assertEquals((await post("dismiss", { id: incident.id })).status, 404);
+        assertEquals(visibleIncident(await store.readAlert())?.id, incident.id);
+        now += 30000;
+        await monitor.flush();
+        assertEquals(sent.length, 1);
+        await monitor.observe(null);
+        assertEquals((await store.readAlert()).incident, undefined);
+        await post("settings", {
+          mode: "any",
+          count: "on",
+          rounds: "1",
+          time: "on",
+          minutes: "15",
+          notify: "on",
+        });
+        await monitor.observe(["oracle"]);
+        await monitor.flush();
+        assertEquals(sent.length, 2);
+        assert(sent[0] !== sent[1]);
+        const restarted = createDetailMonitor(f.storage, {
+          sendService: () => {
+            throw new Error("duplicate");
+          },
+        }, () => now);
+        await restarted.flush();
+        assertEquals((await store.readAlert()).incident?.sent, ["owner"]);
+        await restarted.observe(null);
+        assertEquals(
+          await (await f.app.request(status, { headers })).json(),
+          null,
+        );
+      } finally {
+        f.close();
+      }
+    },
+  );
+}
+
+Deno.test("已有版本 12 的数据库升级时创建全站提醒并保留账号", async () => {
+  const client = new MemorySqlClient();
+  try {
+    const settings = defaultAppSettingsFromEnv();
+    const original = createTursoStorage(settings, { client });
+    await original.saveAccount({
+      id: "existing",
+      username: "existing",
+      createdAt: new Date().toISOString(),
+      role: "admin",
+    });
+    await client.execute("DROP TABLE detail_alert");
+    await client.execute("DELETE FROM schema_migrations");
+    await client.execute(
+      "INSERT INTO schema_migrations VALUES (12,'2026-12-01')",
+    );
+    const upgraded = createTursoStorage(settings, { client });
+    assertEquals(
+      (await upgraded.administration!.readAlert()).rules.minutes,
+      15,
+    );
+    assertEquals((await upgraded.getAccountById("existing"))?.role, "admin");
+  } finally {
+    client.close();
+  }
+});

@@ -16,12 +16,18 @@ type ListRoute = NamedTopicSource & { retryAt: number; failures: number };
 /**
  * 创建统一的列表和详情入口；两类接口独立恢复，详情使用所有出口共享的单一预算。
  * @param {NamedTopicSource[]} configured 按优先级排列的固定出口。
- * @param {{requestsPerMinute?: number; now?: () => number}} options 详情预算与测试时钟。
+ * @param {{requestsPerMinute?: number; now?: () => number}} options 详情预算、验证提醒与测试时钟。
  * @return {TopicSource} 可供所有账号共用的取数服务。
  */
 export function withSourceFailover(
   configured: NamedTopicSource[],
-  options: { requestsPerMinute?: number; now?: () => number } = {},
+  options: {
+    requestsPerMinute?: number;
+    now?: () => number;
+    monitor?: ReturnType<
+      typeof import("./detail_alert.ts").createDetailMonitor
+    >;
+  } = {},
 ): TopicSource {
   const details = withOrderedDetailFailover(configured, options);
   const now = options.now ?? Date.now;

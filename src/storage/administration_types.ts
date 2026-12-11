@@ -1,4 +1,5 @@
 /** @file 邀请核销、短期注册身份和管理员账号操作的存储契约。 */
+import type { DetailAlert } from "../services/detail_alert.ts";
 import type {
   AuthIdentity,
   EmailCredential,
@@ -53,6 +54,14 @@ export type AdministrationSnapshot = {
 };
 /** 管理存储始终在提交时重新校验操作者权限。 */
 export type AdministrationStore = {
+  /** @return {Promise<DetailAlert>} 全站验证提醒。 */
+  readAlert(): Promise<DetailAlert>;
+  /**
+   * @param {DetailAlert} state 预期版本加一的状态。
+   * @param {string} [actor] 管理员账号，内部轮询省略。
+   * @return {Promise<boolean>} 是否通过版本与权限检查。
+   */
+  writeAlert(state: DetailAlert, actor?: string): Promise<boolean>;
   /** @param {AdministrationSnapshot} snapshot 服务端内部复制的已提交状态，不暴露路由。 */
   applySnapshot(snapshot: AdministrationSnapshot): Promise<void>;
   /** @return {Promise<Invitation[]>} 邀请记录。 */

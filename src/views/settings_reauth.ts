@@ -39,6 +39,7 @@ export function renderInlineReauthPanel(options: {
   statusCode?: "reauth";
   statusMessage?: string;
   totpAvailable: boolean;
+  totpDigits?: number;
 }): string {
   const messages = getMessages(options.settings.locale);
   const verifiedEmails = options.emailCredentials.filter((credential) =>
@@ -145,7 +146,7 @@ export function renderInlineReauthPanel(options: {
       </div>
       <div class="reauth-method-details" data-reauth-method-details>
         ${options.passwordAvailable ? renderPasswordReauthMethod(messages) : ""}
-        ${options.totpAvailable ? renderTotpReauthMethod(messages) : ""}
+        ${options.totpAvailable ? renderTotpReauthMethod(messages, options.totpDigits ?? 6) : ""}
         ${
     options.recoveryCodeAvailable
       ? renderRecoveryCodeReauthMethod(messages)
@@ -238,10 +239,12 @@ function renderPasswordReauthMethod(
  * 渲染验证器动态码再认证方式。
  *
  * @param messages 当前语言文案。
+ * @param {number} digits 验证器动态码长度。
  * @return 验证器再认证方式 HTML。
  */
 function renderTotpReauthMethod(
   messages: ReturnType<typeof getMessages>,
+  digits: number,
 ): string {
   return `
         <div
@@ -256,7 +259,7 @@ function renderTotpReauthMethod(
                 name="code"
                 dir="ltr"
                 inputmode="numeric"
-                pattern="[0-9]{6}"
+                pattern="[0-9]{${digits}}"
                 autocomplete="one-time-code"
                 aria-label="${escapeHtml(messages.accountTotpCode)}"
                 placeholder="${escapeHtml(messages.accountTotpCode)}"

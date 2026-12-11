@@ -500,5 +500,16 @@
   "scheduleAbsoluteYear": "השנה המקבילה לספירה",
   "scheduleChooseYear": "יש לבחור תחילה שנה מקבילה לספירה ותאריך מלא",
   "schedulePaused": "ללא בדיקות",
-  "scheduleIntervalOutsideRange": "המרווח ארוך מדי להשלמת בדיקה בטווח הזמן הזה"
+  "scheduleIntervalOutsideRange": "המרווח ארוך מדי להשלמת בדיקה בטווח הזמן הזה",
+  "verificationTitle": "התראות אימות פוסטים",
+  "verificationBody": "נדרש אימות אנושי ב־Heybox. גם מקורות הגיבוי לא הצליחו לטעון פוסטים מלאים. יש להשלים אימות כדי שלא לפספס התאמות.",
+  "verificationMinutes": "משך בדקות",
+  "verificationRounds": "כישלונות רצופים",
+  "verificationAny": "אחד התנאים",
+  "verificationAll": "שני התנאים",
+  "verificationDuration": "זמן שחלף",
+  "verificationStart": "התחלת אימות",
+  "verificationEnded": "ההתראה הסתיימה. אין צורך באימות.",
+  "verificationError": "האימות אינו זמין. יש לבדוק את השרת או לנסות שוב מאוחר יותר.",
+  "verificationLoading": "מתבצע חיבור לדף האימות…"
 }

@@ -312,3 +312,76 @@ Deno.test("a single configured route still shares cache, rolling budget and queu
   assertEquals(resumed.detailDeferredUntil, undefined);
   assertEquals(requests, 4);
 });
+
+Deno.test("两层鉴权中继只传递真实验证类别，回退成功、冷却和缓存不重复告警", async () => {
+  const { withOrderedDetailFailover } = await import(
+    "./heybox_detail_failover.ts"
+  );
+  let time = 1000, backupWorks = true;
+  const outcomes: (string[] | null)[] = [];
+  const monitor = {
+    begin: () => {},
+    flush: () => Promise.resolve(),
+    pending: () => false,
+    /** @param {string[] | null} nodes 记录实际取数结果。 @return {Promise<void>} 结果已收集。 */
+    observe(nodes: string[] | null) {
+      outcomes.push(nodes);
+      return Promise.resolve();
+    },
+  };
+  const primary = createHeyboxTopicSource({
+    now: () => new Date(time),
+    fetchFn: () =>
+      Promise.resolve(
+        Response.json({
+          status: "show_captcha",
+          result: { appid: "12345678" },
+        }),
+      ),
+  });
+  /** @param {TopicSource} source 真实适配器。 @return {TopicSource} 模拟服务间鉴权传输。 */
+  function relay(source: TopicSource) {
+    const token = crypto.randomUUID();
+    const handler = createDetailRelayHandler({
+      token,
+      source,
+      now: () => time,
+    });
+    return withDetailRelay(primary, {
+      url: "http://127.0.0.1:8788/v1/details",
+      token,
+      local: true,
+      now: () => time,
+      fetchFn: (url, init) => handler(new Request(url, init)),
+    });
+  }
+  const source = withOrderedDetailFailover([{
+    name: "aliyun",
+    source: relay(relay(primary)),
+  }, {
+    name: "oracle",
+    source: {
+      listLatestPosts: () => Promise.resolve([]),
+      getPostDetails: (p) =>
+        Promise.resolve({
+          ...p,
+          detailsComplete: backupWorks,
+          detailCaptcha: !backupWorks,
+        }),
+    },
+  }], { now: () => time, monitor });
+  await source.getPostDetails!(post);
+  assertEquals(outcomes, [null]);
+  time += 1000000;
+  backupWorks = false;
+  const result = await source.getPostDetails!(post);
+  assertEquals(result.detailCaptcha, undefined);
+  assertEquals(outcomes, [null, ["aliyun", "oracle"]]);
+  await source.getPostDetails!({ ...post, id: "waiting" });
+  assertEquals(outcomes.length, 2);
+  backupWorks = true;
+  time += 1000000;
+  await source.getPostDetails!(post);
+  await source.getPostDetails!(post);
+  assertEquals(outcomes, [null, ["aliyun", "oracle"], null]);
+});

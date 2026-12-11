@@ -10,6 +10,10 @@ import type { createPoller } from "./services/poller.ts";
 /** 调度器依赖的存储与轮询执行能力。 */
 type SchedulerContext = {
   storage: Storage;
+  monitor?: Pick<
+    ReturnType<typeof import("./services/detail_alert.ts").createDetailMonitor>,
+    "begin" | "flush"
+  >;
   poller: Pick<ReturnType<typeof createPoller>, "runOnce">;
 };
 
@@ -67,6 +71,7 @@ export function createPollScheduler(
     async tick(): Promise<boolean> {
       if (stopping || scheduling) return false;
       scheduling = true;
+      context.monitor?.begin();
       try {
         const schedule = await context.storage.listPollSchedule?.();
         let didPoll = false;
@@ -81,6 +86,7 @@ export function createPollScheduler(
         }
         return didPoll;
       } finally {
+        await context.monitor?.flush();
         scheduling = false;
         notifyIdle();
       }
