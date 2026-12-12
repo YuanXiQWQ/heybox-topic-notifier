@@ -54,6 +54,26 @@ export function visibleIncident(state: DetailAlert, now = Date.now()) {
 }
 
 /**
+ * 补取或打开提醒时复核账号和当前故障，防止离线期间已恢复的提醒再次出现。
+ *
+ * @param {Storage} storage 账号与全站故障存储。
+ * @param {string} userId 已登录账号。
+ * @return {Promise<string | undefined>} 当前允许投递的唯一验证路径。
+ */
+export async function verificationNotificationPath(
+  storage: Storage,
+  userId: string,
+): Promise<string | undefined> {
+  if (
+    !storage.administration ||
+    !isAdministrator(await storage.getAccountById(userId))
+  ) return;
+  const state = await storage.administration.readAlert();
+  const incident = visibleIncident(state);
+  if (state.rules.notify && incident) return "/admin?verify=" + incident.id;
+}
+
+/**
  * @param {AdministrationStore} store 管理存储。
  * @param {(state:DetailAlert)=>boolean} change 基于最新版本应用修改，返回假则取消。
  * @param {string} [actor] 面板写入时再次校验管理员。
@@ -128,7 +148,7 @@ export function createDetailMonitor(
         console.warn("详情验证状态暂时无法写入");
       }
     },
-    /** @return {Promise<void>} 冷却期间仍检查时间门槛，不等待下一次真实请求。 */
+    /** @return {Promise<void>} 冷却期间检查时间门槛，各管理员独立投递和重试。 */
     async flush() {
       round = "";
       if (!store || now() < next) return;
@@ -142,8 +162,6 @@ export function createDetailMonitor(
           if (!isAdministrator(user) || incident.sent.includes(user.id)) {
             continue;
           }
-          const settings = await storage.forUser(user.id).getSettings();
-          const m = getMessages(settings.locale);
           const lease = crypto.randomUUID();
           const current = await changeAlert(store, (s) => {
             const i = visibleIncident(s, now());
@@ -155,28 +173,40 @@ export function createDetailMonitor(
             i.delivery = { user: user.id, until: now() + 120000, lease };
             return true;
           });
-          if (
-            current.incident?.delivery?.lease !== lease ||
-            !current.rules.notify ||
-            visibleIncident(current, now())?.id !== incident.id
-          ) return;
-          if (!isAdministrator(await storage.getAccountById(user.id))) continue;
-          const result = await notifier.sendService(
-            {
-              id: "verification:" + incident.id,
-              title: m.notificationSourceFailureTitle,
-              body: m.verificationBody,
-              path: "/admin?verify=" + incident.id,
-            },
-            { ...settings, notificationProvider: "disabled" },
-            user.id,
-          ).catch(() => undefined);
-          await changeAlert(store, (s) => {
-            if (s.incident?.delivery?.lease !== lease) return false;
-            delete s.incident.delivery;
-            if (result?.sent) s.incident.sent.push(user.id);
-            return true;
-          });
+          if (current.incident?.delivery?.lease !== lease) {
+            if (current.incident?.sent.includes(user.id)) continue;
+            return;
+          }
+          let sent = false;
+          try {
+            const settings = await storage.forUser(user.id).getSettings();
+            const m = getMessages(settings.locale);
+            if (!isAdministrator(await storage.getAccountById(user.id))) continue;
+            const latest = await store.readAlert();
+            if (
+              !latest.rules.notify ||
+              visibleIncident(latest, now())?.delivery?.lease !== lease
+            ) return;
+            sent = (await notifier.sendService(
+              {
+                id: "verification:" + incident.id,
+                title: m.notificationSourceFailureTitle,
+                body: m.verificationBody,
+                path: "/admin?verify=" + incident.id,
+              },
+              { ...settings, notificationProvider: "disabled" },
+              user.id,
+            )).sent;
+          } catch {
+            console.warn("单个管理员验证提醒稍后重试");
+          } finally {
+            await changeAlert(store, (s) => {
+              if (s.incident?.delivery?.lease !== lease) return false;
+              delete s.incident.delivery;
+              if (sent) s.incident.sent.push(user.id);
+              return true;
+            });
+          }
         }
       } catch {
         console.warn("详情验证提醒稍后重试");

@@ -2,6 +2,7 @@
  * @file 本文件负责轮询话题帖子、执行规则或 AI 匹配并触发通知。
  */
 import { resolvePolling } from "../../static/polling-schedule-core.js";
+import { isAdministrator } from "../auth/roles.ts";
 import type { PollingSettings } from "../models.ts";
 import type { AppSettings, MatchRecord, MatchResult } from "../models.ts";
 import type { MatchedPostIndexEntry, Storage } from "../storage/types.ts";
@@ -96,7 +97,7 @@ export function createPoller(
     },
 
     /**
-     * 按当前有效时段执行话题查询和判定，将回退提示随正常命中发送；同一用户由持久化租约串行化。
+     * 按当前有效时段轮询并匹配，普通详情故障只通知受影响的普通账号，验证提醒由全站监控处理。
      *
      * @param {PollStorage} runStorage 本次轮询使用的用户存储。
      * @param {AppSettings} runSettings 调度时已确定生效时段的设置快照。
@@ -145,6 +146,11 @@ export function createPoller(
             },
             async (id) => {
               if (!notifier.sendService) return false;
+              // 投递前读取当前角色，覆盖故障期间提权和升级前已持久化的待发提醒。
+              if (runStorage.userId) {
+                const account = await storage.getAccountById(runStorage.userId);
+                if (!account || isAdministrator(account)) return false;
+              }
               const { sourceFailureNotification } = await import(
                 "./service_notification.ts"
               );

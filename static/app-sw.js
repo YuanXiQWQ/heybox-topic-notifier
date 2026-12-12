@@ -482,6 +482,25 @@ self.addEventListener('notificationclick', (event) => {
 });
 
 /**
+ * 展示和点击时都核对订阅、当前账号及仍在等待处理的验证事件。
+ * @param {{path?: string, userId: string, deviceId: string}} data 通知归属和目标。
+ * @return {Promise<boolean>} 是否可继续处理通知。
+ */
+async function canUseApplicationNotification(data) {
+  const verification = data.path?.startsWith('/admin');
+  const id = verification && /^\/admin\?verify=([a-f0-9-]{36})$/.exec(data.path)?.[1];
+  if (verification && !id) return false;
+  const response = await fetch(
+      `/api/app-notifications/status?device=${encodeURIComponent(data.deviceId)}${id ? '&incident=' + id : ''}`,
+      {credentials: 'include', cache: 'no-store', redirect: 'error', signal: applicationTimeout(8000)},
+  );
+  if (!response.ok) return false;
+  const status = await response.json();
+  return status.userId === data.userId && status.enabled === true &&
+      (!verification || status.verificationActive === true);
+}
+
+/**
  * 校验当前会话归属后显示通知，避免账号切换或退出后的排队消息泄露内容。
  * @param {PushEvent} event 浏览器推送事件。
  * @return {Promise<void>} 通知显示完成。
@@ -495,15 +514,7 @@ async function showApplicationNotification(event) {
         typeof payload.body !== 'string' || typeof payload.tag !== 'string' ||
         typeof payload.deviceId !== 'string'
     ) return;
-    const response = await fetch(
-        `/api/app-notifications/status?device=${
-            encodeURIComponent(payload.deviceId)
-        }${payload.path?.startsWith("/admin") ? "&verification=1" : ""}`,
-        {credentials: 'include', cache: 'no-store', redirect: 'error'},
-    );
-    if (!response.ok) return;
-    const status = await response.json();
-    if (status.userId !== payload.userId || !status.enabled || (payload.path?.startsWith("/admin") && !status.administrator)) return;
+    if (!await canUseApplicationNotification(payload)) return;
     // 此脚本运行于 Service Worker，self 的能力及 importScripts 导入对象由该宿主提供。
     // noinspection JSUnresolvedReference
     await self.registration.showNotification(payload.title.slice(0, 120), {
@@ -526,11 +537,7 @@ async function showApplicationNotification(event) {
 async function openApplicationNotification(data) {
   if (typeof data?.userId !== 'string' || typeof data?.deviceId !== 'string') return;
   try {
-    const response = await fetch(`/api/app-notifications/status?device=${encodeURIComponent(data.deviceId)}`,
-        {credentials: 'include', cache: 'no-store', redirect: 'error', signal: applicationTimeout(8000)});
-    if (!response.ok) return;
-    const status = await response.json();
-    if (status.userId !== data.userId || !status.enabled) return;
+    if (!await canUseApplicationNotification(data)) return;
   } catch {
     return;
   }

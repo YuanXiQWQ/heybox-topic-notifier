@@ -437,6 +437,24 @@ Deno.test("push worker suppresses notifications for a different logged-in accoun
   });
   assertEquals(focused, 1);
   assertEquals(opened.length, 2);
+  const incident = crypto.randomUUID();
+  const reminder = { ...payload, userId: "alice", path: "/admin?verify=" + incident };
+  let active = true;
+  scope.fetch = (url?: string) =>
+    Promise.resolve(Response.json({
+      userId: "alice",
+      enabled: true,
+      verificationActive: active && url?.endsWith("&incident=" + incident),
+    }));
+  await api.showApplicationNotification({ data: { json: () => reminder } });
+  assertEquals(shown.length, 2);
+  await api.openApplicationNotification(reminder);
+  assertEquals(opened[2], "https://example.com" + reminder.path);
+  active = false;
+  await api.showApplicationNotification({ data: { json: () => reminder } });
+  await api.openApplicationNotification(reminder);
+  assertEquals(shown.length, 2);
+  assertEquals(opened.length, 3);
   scope.fetch = () =>
     Promise.resolve(Response.json({ userId: "bob", enabled: true }));
   await api.openApplicationNotification({

@@ -91,7 +91,7 @@ import type { PollingSettings } from "./models.ts";
 import { renderAbout } from "./views/about.ts";
 import { sendNotificationTest } from "./services/notification_probe.ts";
 import { enqueueNativeNotifications } from "./services/native_notifications.ts";
-import { isAdministrator } from "./auth/roles.ts";
+import { verificationNotificationPath } from "./services/detail_alert.ts";
 import { readActiveNativeNotifications } from "./services/native_inbox.ts";
 import { notifyBrowsers } from "./services/web_push.ts";
 import { projectVersion } from "./project.ts";
@@ -313,13 +313,13 @@ export function createRoutes(
     ) return c.json({ error: "invalidCursor" }, 400);
     const userStorage = context.storage.forUser(session.userId);
     const inbox = userStorage.nativeNotifications;
-    /** @return {Promise<boolean>} 补取验证通知时复核当前角色，防止降权后收到旧消息。 */
-    const allowVerification = async () => isAdministrator(await context.storage.getAccountById(session.userId));
+    /** @return {Promise<string | undefined>} 仅向在任管理员补发当前仍需处理的验证通知。 */
+    const verificationPath = () => verificationNotificationPath(context.storage, session.userId);
     if (c.req.query("badge") === "1") {
       const [notifications, badge] = await Promise.allSettled([
         Promise.resolve().then(() => {
           if (!inbox) throw new Error("Notifications unavailable");
-          return readActiveNativeNotifications(userStorage, after, allowVerification);
+          return readActiveNativeNotifications(userStorage, after, verificationPath);
         }),
         readNativeBadge(
           userStorage,
@@ -338,7 +338,7 @@ export function createRoutes(
       });
     }
     if (!inbox) return c.json({ error: "unavailable" }, 503);
-    const result = await readActiveNativeNotifications(userStorage, after, allowVerification);
+    const result = await readActiveNativeNotifications(userStorage, after, verificationPath);
     return c.json({ userId: session.userId, ...result });
   });
   /**

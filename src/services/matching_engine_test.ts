@@ -5,7 +5,12 @@ import { createKvStorage } from "../storage/kv.ts";
 import { defaultAppSettingsFromEnv } from "./default_settings.ts";
 import { normalizeMatchingSettings } from "./matching_settings.ts";
 import { createMatcher } from "./matcher.ts";
-import { matchingHash, startMatchingRun } from "./matching_engine.ts";
+import {
+  matchingHash,
+  matchingRuntimeForDay,
+  startMatchingRun,
+} from "./matching_engine.ts";
+import { createDetailMonitor } from "./detail_alert.ts";
 import type { AiDecision } from "./ai_matcher.ts";
 import { matchingDayMs, observeTopic } from "./matching_activity.ts";
 import type { TopicSource } from "./topic_source.ts";
@@ -824,6 +829,111 @@ Deno.test("incomplete details classify once without caching a negative result", 
     f.advance(900000);
     await f.run();
     assertEquals(f.calls(), 1);
+  } finally {
+    f.close();
+  }
+});
+
+Deno.test("验证提醒逐个复核角色，单个账号不可用不阻断其他管理员", async () => {
+  const f = await fixture();
+  try {
+    let now = Date.now();
+    const users = ["unavailable", "demoted", "failed", "ready"].map((id) => ({
+      id, username: id, role: "admin" as const,
+      createdAt: new Date(now).toISOString(),
+    }));
+    for (const user of users) await f.storage.saveAccount(user);
+    let retry = false;
+    const notified: string[] = [];
+    const monitor = createDetailMonitor({
+      ...f.storage,
+      listAccounts: () => Promise.resolve(users),
+      getAccountById: (id) => id === "demoted"
+        ? Promise.resolve({ ...users[1], role: "user" as const })
+        : f.storage.getAccountById(id),
+      forUser: (id) => {
+        const user = f.storage.forUser(id);
+        if (retry || id !== "unavailable") return user;
+        return { ...user, getSettings: () => Promise.reject(new Error("offline")) };
+      },
+    }, {
+      sendService: (_message, _settings, user) => {
+        if (!retry && user === "failed") throw new Error("failed");
+        notified.push(user!);
+        return Promise.resolve({ provider: "disabled", sent: true });
+      },
+    }, () => now);
+    await monitor.observe(["oracle"]);
+    now += 900000;
+    await monitor.flush();
+    assertEquals(notified, ["ready"]);
+    assertEquals((await f.storage.administration!.readAlert()).incident?.delivery, undefined);
+    retry = true;
+    now += 15000;
+    await monitor.flush();
+    assertEquals(notified, ["ready", "unavailable", "failed"]);
+  } finally {
+    f.close();
+  }
+});
+
+Deno.test("普通详情故障只发给普通用户，管理员验证提醒独立投递", async () => {
+  const f = await fixture();
+  try {
+    const delivered: string[] = [];
+    const notifier = {
+      /**
+       * @param {{path: string}} notice 消息目标。
+       * @param {AppSettings} _settings 账号设置。
+       * @param {string} [userId] 收件账号。
+       * @return {Promise<{provider: "disabled", sent: true}>} 模拟应用收件箱受理。
+       */
+      sendService(
+        notice: { path: string },
+        _settings: AppSettings,
+        userId?: string,
+      ) {
+        delivered.push(
+          userId +
+            (notice.path.startsWith("/admin?verify=") ? "/admin" : notice.path),
+        );
+        return Promise.resolve({ provider: "disabled", sent: true } as const);
+      },
+      sendMatches: () =>
+        Promise.resolve({ provider: "disabled", sent: true } as const),
+    };
+    const poller = createPoller({ ...f, matcher: createMatcher(), notifier });
+    let now = Date.now();
+    for (const role of ["user", "admin", "superadmin"] as const) {
+      const account = {
+        id: role,
+        username: role,
+        createdAt: new Date(now).toISOString(),
+        role,
+      };
+      await f.storage.saveAccount(account);
+      const user = f.storage.forUser(role);
+      await user.matching!.saveRuntime({
+        ...matchingRuntimeForDay(undefined, now),
+        sourceFailure: {
+          id: "source-failure:" + role,
+          startedAt: now - 960000,
+          notified: false,
+        },
+      });
+      await poller.runOnce(user, f.app);
+    }
+    assertEquals(delivered, ["user/settings"]);
+    const monitor = createDetailMonitor(f.storage, notifier, () => now);
+    monitor.begin();
+    await monitor.observe(["oracle"]);
+    now += 900000;
+    await monitor.flush();
+    assertEquals(delivered.sort(), [
+      "admin/admin",
+      "superadmin/admin",
+      "user/settings",
+    ]);
   } finally {
     f.close();
   }
