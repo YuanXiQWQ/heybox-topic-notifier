@@ -17,8 +17,13 @@ export type TopicListOptions = {
 export type TopicSource = {
   /** @return {boolean} 当前详情故障已由管理面板接管。 */
   verificationPending?(): boolean;
-  /** @param {string} [name] 官方确认成功的节点。 */
-  verificationAccepted?(name?: string): void;
+  /** @return {string | undefined} 需要等待验证的详情所属故障编号。 */
+  verificationIncident?(): string | undefined;
+  /**
+   * @param {string} [name] 官方确认成功的节点。
+   * @param {string} [incident] 已解除的全站验证故障。
+   */
+  verificationAccepted?(name?: string, incident?: string): void;
   /**
    * 读取列表来源的独立冷却，不因详情受限而停止正常列表。
    * @return {number} 剩余秒数，没有来源级限制时为零。

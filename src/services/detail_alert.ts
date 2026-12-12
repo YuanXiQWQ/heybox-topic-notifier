@@ -105,20 +105,27 @@ export function createDetailMonitor(
   now = Date.now,
 ) {
   const store = storage.administration;
-  let round = "", active: boolean | undefined, next = 0;
+  let round = "", active: string | null | undefined, next = 0;
   return {
     /** 为同一调度内的所有账号划定同一轮次。 */
     begin() {
       round = crypto.randomUUID();
     },
     /** @return {boolean} 当前故障由全站提醒处理。 */
-    pending: () => active === true,
+    pending: () => !!active,
+    /** @return {string | undefined} 当前共享取数故障，供待处理详情关联重试原因。 */
+    incident: () => active || undefined,
+    /** @param {string} id 已经由管理员关闭的故障，不能清除并发产生的新故障。 */
+    resolved(id: string) {
+      if (active === id) active = null;
+      next = 0;
+    },
     /**
      * @param {string[] | null} nodes 实际触发验证的节点，空值表示完整详情成功。
      * @return {Promise<void>} 不为跳过与缓存命中计数。
      */
     async observe(nodes: string[] | null) {
-      if (!store || (!nodes && active === false)) return;
+      if (!store || (!nodes && active === null)) return;
       const key = round || crypto.randomUUID();
       try {
         const state = await changeAlert(store, (s) => {
@@ -142,7 +149,7 @@ export function createDetailMonitor(
           i.nodes = [...new Set([...i.nodes, ...nodes])];
           return true;
         });
-        active = !!state.incident;
+        active = state.incident?.id ?? null;
         next = 0;
       } catch {
         console.warn("详情验证状态暂时无法写入");
@@ -155,7 +162,7 @@ export function createDetailMonitor(
       next = now() + 15000;
       try {
         const state = await store.readAlert();
-        active = !!state.incident;
+        active = state.incident?.id ?? null;
         const incident = visibleIncident(state, now());
         if (!incident || !state.rules.notify) return;
         for (const user of await storage.listAccounts()) {

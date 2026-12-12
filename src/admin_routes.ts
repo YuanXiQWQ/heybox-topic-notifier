@@ -42,6 +42,7 @@ import { type AdminUser, renderAdmin } from "./views/admin.ts";
  * @param {TotpConfig} totp 验证器配置；缺失时禁止解锁。
  * @param {TopicSource} [source] 共享取数队列。
  * @param {VerificationNodes} [nodes] 固定验证出口。
+ * @param {(id: string) => void} [recover] 验证成功后的全站补查入口。
  * @return {Hono} 管理路由，所有写操作再次在存储事务中校验身份。
  */
 export function createAdminRoutes(
@@ -49,6 +50,7 @@ export function createAdminRoutes(
   totp?: TotpConfig,
   source?: TopicSource,
   nodes?: VerificationNodes,
+  recover?: (id: string) => void,
 ) {
   const app = new Hono<{ Variables: { account: UserAccount } }>();
   /**
@@ -299,6 +301,7 @@ export function createAdminRoutes(
         await c.req.parseBody(),
         await grantId(c),
         source,
+        recover,
       ),
   );
   /**

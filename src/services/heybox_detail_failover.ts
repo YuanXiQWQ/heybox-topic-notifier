@@ -17,6 +17,8 @@ export type NamedTopicSource = {
 type DetailRoute = NamedTopicSource & {
   retryAt: number;
   failures: number;
+  /** 仅在该出口最后一次真实取数要求验证时关联待补查帖子。 */
+  challenged: boolean;
 };
 
 /**
@@ -72,6 +74,7 @@ export function withOrderedDetailFailover(
     ...route,
     retryAt: 0,
     failures: 0,
+    challenged: false,
   }));
   const requestTimes: number[] = [];
   let queue: Promise<void> = Promise.resolve();
@@ -122,6 +125,7 @@ export function withOrderedDetailFailover(
         };
       }
       requestTimes.push(started);
+      route.challenged = false;
       try {
         const result = await route.source.getPostDetails!({ ...post });
         if (result.id !== id) throw new Error("Mismatched detail post");
@@ -142,7 +146,10 @@ export function withOrderedDetailFailover(
           }));
           return result;
         }
-        if (result.detailCaptcha) challenged.push(route.name);
+        if (result.detailCaptcha) {
+          route.challenged = true;
+          challenged.push(route.name);
+        }
         // 预算排队不是上游故障，保留等待时间，不触发备用请求或出口退避。
         if (
           Number.isFinite(result.detailDeferredUntil) &&
@@ -193,10 +200,19 @@ export function withOrderedDetailFailover(
 
   return {
     verificationPending: options.monitor?.pending,
-    /** @param {string} [name] 仅清除已确认节点的本机退避。 */
-    verificationAccepted(name) {
+    /** @return {string | undefined} 验证阻塞期间的详情退避所属故障，独立网络错误不参与补查。 */
+    verificationIncident: () => routes.some((route) => route.challenged)
+      ? options.monitor?.incident()
+      : undefined,
+    /**
+     * @param {string} [name] 仅清除已确认节点的本机退避。
+     * @param {string} [incident] 已接受验证的全站故障。
+     */
+    verificationAccepted(name, incident) {
+      if (incident) options.monitor?.resolved(incident);
       const route = routes.find((r) => r.name === name);
       if (route) {
+        route.challenged = false;
         route.failures = route.retryAt = 0;
         route.source.verificationAccepted?.();
       }

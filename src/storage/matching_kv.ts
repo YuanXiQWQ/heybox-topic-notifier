@@ -168,6 +168,25 @@ export function createKvMatchingStore(
       await operation.commit();
     },
     /**
+     * 按故障编号同步解除有效条目和待处理索引的退避，不受单轮读取上限影响。
+     *
+     * @param {string} incident 已通过验证的故障编号。
+     * @param {number} now 当前时间。
+     */
+    async resumeDetails(incident, now) {
+      const db = await open();
+      for await (const { value } of db.list<MatchingEntry>({ prefix: pendingPrefix })) {
+        if (
+          value.detailIncidentId !== incident || !value.pendingPost ||
+          value.expiresAt <= now || !value.detailAttempts
+        ) continue;
+        const entry = { ...value, retryAt: 0, detailAttempts: 0 };
+        delete entry.detailIncidentId;
+        await db.atomic().set([...prefix, entry.key], entry)
+          .set([...pendingPrefix, entry.key], entry).commit();
+      }
+    },
+    /**
      * 读取到期待处理帖子，并恢复共用详情重试计数或冻结至过期时间的兼容条目。
      *
      * @param {string} topicId 话题。

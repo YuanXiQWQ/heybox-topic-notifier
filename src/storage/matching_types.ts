@@ -21,6 +21,8 @@ export type MatchingEntry = {
   pendingPost?: TopicPost;
   /** 详情获取失败次数，与模型的信息不足次数独立，最多退避十五分钟。 */
   detailAttempts?: number;
+  /** 本次详情退避关联的验证故障，仅用于恢复对应的待查帖子。 */
+  detailIncidentId?: string;
   /** 已完成但未命中的不完整内容指纹；同样内容不重复消费 AI，仍重试完整详情。 */
   partialFingerprint?: string;
   attempts: number;
@@ -139,6 +141,13 @@ export type MatchingStore = {
    * @param {MatchingEntry} entry 缓存条目。
    */
   put(entry: MatchingEntry): Promise<void>;
+  /**
+   * 在账号匹配租约内解除已验证故障的详情等待，保留模型用量与其它重试。
+   *
+   * @param {string} incident 已通过验证的故障编号。
+   * @param {number} now 当前时间。
+   */
+  resumeDetails(incident: string, now: number): Promise<void>;
   /**
    * 读取已经到达重试时间的待处理帖子。
    *

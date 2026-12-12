@@ -101,11 +101,13 @@ export function createPoller(
      *
      * @param {PollStorage} runStorage 本次轮询使用的用户存储。
      * @param {AppSettings} runSettings 调度时已确定生效时段的设置快照。
+     * @param {string} [recoveredIncident] 验证补查时解除对应故障的详情等待。
      * @return {Promise<void>} 本次轮询完成后的 Promise。
      */
     async runOnce(
       runStorage: PollStorage = storage,
       runSettings?: AppSettings,
+      recoveredIncident?: string,
     ): Promise<void> {
       const base = runSettings ?? await runStorage.getSettings();
       const settings = runSettings ??
@@ -161,6 +163,7 @@ export function createPoller(
               )).sent;
             },
             (id) => runStorage.listMatchesForPost(id),
+            recoveredIncident,
           );
           if (!cached) return;
         } else if (

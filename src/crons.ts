@@ -17,6 +17,9 @@ type SchedulerContext = {
   poller: Pick<ReturnType<typeof createPoller>, "runOnce">;
 };
 
+/** 手动、定时和验证补查共享的轮询参数。 */
+type PollArguments = Parameters<SchedulerContext["poller"]["runOnce"]>;
+
 /**
  * 本地环境轮询调度器检查间隔。
  */
@@ -51,6 +54,8 @@ export function createPollScheduler(
    * 当前正在轮询的用户 ID 集合。
    */
   const pollingUserIds = new Set<string>();
+  /** 已实际开始的取数任务，和仅在检查设置的账号区分开。 */
+  const inFlight = new Map<string, Promise<void>>();
   /**
    * 各用户最近一次调度开始时间。
    */
@@ -59,36 +64,59 @@ export function createPollScheduler(
   const lastPollKeyByUserId = new Map<string, string>();
   let scheduling = false;
   let stopping = false;
+  /** 管理员确认后只补查一次，正在运行的账号先完成原轮次。 */
+  const recoveries = new Set<string>();
+  let recovering: string | undefined;
   /** 等待后台及接口发起的调度任务全部结束的关闭回调。 */
   const idleWaiters = new Set<() => void>();
 
   return {
+    /**
+     * 排入补查，验证页面无需等待所有账号取数和匹配。
+     *
+     * @param {string} incident 已确认恢复的故障。
+     */
+    recover(incident: string): void {
+      if (stopping || recovering === incident) return;
+      recoveries.add(incident);
+      notifyIdle();
+    },
+    /**
+     * 手动查询不受定时开关限制，和补查共用账号并发保护。
+     *
+     * @param {PollArguments[0]} [storage] 当前账号存储。
+     * @return {Promise<void>} 手动请求完成，重复点击复用在途请求。
+     */
+    runManual(storage?: PollArguments[0]): Promise<void> {
+      if (stopping) return Promise.resolve();
+      return run(storage?.userId ?? "default", storage);
+    },
     /**
      * 执行一次调度检查。
      *
      * @return {Promise<boolean>} 本次检查是否触发过轮询。
      */
     async tick(): Promise<boolean> {
-      if (stopping || scheduling) return false;
+      if (stopping || scheduling || recoveries.size) return false;
       scheduling = true;
-      context.monitor?.begin();
       try {
+        context.monitor?.begin();
         const schedule = await context.storage.listPollSchedule?.();
         let didPoll = false;
         if (schedule) {
           for (const entry of schedule) {
+            if (recoveries.size) break;
             didPoll = await tickUser(entry.userId, entry) || didPoll;
           }
         } else {
           for (const userId of await pollableUserIds(context.storage)) {
+            if (recoveries.size) break;
             didPoll = await tickUser(userId) || didPoll;
           }
         }
         return didPoll;
       } finally {
-        await context.monitor?.flush();
-        scheduling = false;
-        notifyIdle();
+        await finishRound();
       }
     },
 
@@ -105,7 +133,7 @@ export function createPollScheduler(
      */
     stop(): Promise<void> {
       stopping = true;
-      return !scheduling && pollingUserIds.size === 0
+      return !scheduling && pollingUserIds.size === 0 && !inFlight.size
         ? Promise.resolve()
         : new Promise((resolve) => {
           idleWaiters.add(resolve);
@@ -113,9 +141,66 @@ export function createPollScheduler(
     },
   };
 
-  /** 所有调度任务结束时唤醒等待关闭的调用方。 */
+  /**
+   * 同一账号只执行一轮取数，后续手动点击复用结果。
+   *
+   * @param {string} userId 账号标识。
+   * @param {PollArguments} args 取数任务参数。
+   * @return {Promise<void>} 取数与持久化完成。
+   */
+  function run(userId: string, ...args: PollArguments): Promise<void> {
+    const running = inFlight.get(userId);
+    if (running) return running;
+    const work = Promise.resolve().then(() => context.poller.runOnce(...args))
+      .finally(() => {
+        inFlight.delete(userId);
+        notifyIdle();
+      });
+    inFlight.set(userId, work);
+    return work;
+  }
+
+  /** 结束本轮共用的验证统计，发生存储错误时也允许后续调度继续。 */
+  async function finishRound(): Promise<void> {
+    try {
+      await context.monitor?.flush();
+    } finally {
+      recovering = undefined;
+      scheduling = false;
+      notifyIdle();
+    }
+  }
+
+  /**
+   * 按账号串行补查，逐个重读设置以尊重补查期间的暂停和时段变更。
+   *
+   * @param {string} incident 已通过验证的故障编号。
+   */
+  async function runRecovery(incident: string): Promise<void> {
+    scheduling = true;
+    recovering = incident;
+    try {
+      context.monitor?.begin();
+      for (const userId of await pollableUserIds(context.storage)) {
+        await tickUser(userId, undefined, incident);
+      }
+    } finally {
+      await finishRound();
+    }
+  }
+
+  /** 在现有轮询释放账号后启动补查，关闭时仅唤醒等待者。 */
   function notifyIdle(): void {
     if (scheduling || pollingUserIds.size) return;
+    const incident = recoveries.values().next().value;
+    if (!stopping && incident) {
+      recoveries.delete(incident);
+      void runRecovery(incident).catch(() => {
+        console.error("验证后补查调度失败，后续按正常轮询重试。");
+      });
+      return;
+    }
+    if (inFlight.size) return;
     for (const resolve of idleWaiters) resolve();
     idleWaiters.clear();
   }
@@ -125,27 +210,38 @@ export function createPollScheduler(
    *
    * @param {string} userId 用户 ID。
    * @param {PollScheduleEntry | undefined} snapshot 同一次调度已读取的账号快照。
+   * @param {string} [incident] 内部补查只跳过间隔等待，保留开关与时段限制。
    * @return {Promise<boolean>} 该用户是否执行了轮询。
    */
   async function tickUser(
     userId: string,
     snapshot?: PollScheduleEntry,
+    incident?: string,
   ): Promise<boolean> {
-    if (stopping || pollingUserIds.has(userId)) {
+    if (
+      stopping || pollingUserIds.has(userId) ||
+      (!incident && (recovering || recoveries.size || inFlight.has(userId)))
+    ) {
       return false;
     }
 
     pollingUserIds.add(userId);
     try {
       const storage = storageForUser(context.storage, userId);
-      const settings = snapshot?.settings ?? await storage.getSettings();
+      let settings = snapshot?.settings ?? await storage.getSettings();
+      // 确认前开始的请求可能仍在写入该故障的退避，等其释放租约后重读开关。
+      while (incident && inFlight.has(userId)) {
+        await inFlight.get(userId)!.catch(() => {});
+        settings = await storage.getSettings();
+      }
+      if (stopping) return false;
       if (!settings.polling.enabled) {
         lastPollStartedAtByUserId.delete(userId);
         lastPollKeyByUserId.delete(userId);
         return false;
       }
 
-      const lastPollAt = snapshot
+      const lastPollAt = incident ? undefined : snapshot
         ? snapshot.lastPollAt
         : await storage.getLastPollAt();
       const now = new Date();
@@ -165,7 +261,7 @@ export function createPollScheduler(
       const entered = previousKey !== undefined &&
         effective.key !== previousKey;
       if (
-        !entered && !shouldPollFromLastStart(
+        !incident && !entered && !shouldPollFromLastStart(
           lastPollStartedAtByUserId.get(userId),
           lastPollAt,
           effective.polling as PollingSettings,
@@ -177,11 +273,13 @@ export function createPollScheduler(
 
       lastPollStartedAtByUserId.set(userId, now.getTime());
       lastPollKeyByUserId.set(userId, effective.key);
-      await context.poller.runOnce(
+      await run(
+        userId,
         storage,
         effective.polling === settings.polling
           ? settings
           : { ...settings, polling: effective.polling as PollingSettings },
+        incident,
       );
       return true;
     } catch (error) {

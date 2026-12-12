@@ -116,6 +116,7 @@ export function usageForProfile(
  * @param {(id: string) => Promise<boolean>} sendAiFailure 无回退命中可合并时发送故障通知。
  * @param {(id: string) => Promise<boolean>} sendSourceFailure 详情持续不可用时发送独立服务通知。
  * @param {(id: string) => Promise<MatchRecord[]>} findHistory 在当前账号历史中查找旧反例的原帖。
+ * @param {string} [recoveredIncident] 本轮可提前重试的验证故障编号。
  * @return {Promise<object | undefined>} 已获得租约的会话，忙碌时返回 undefined。
  */
 export async function startMatchingRun(
@@ -130,11 +131,13 @@ export async function startMatchingRun(
   sendSourceFailure: (id: string) => Promise<boolean> = () =>
     Promise.resolve(false),
   findHistory?: (id: string) => Promise<MatchRecord[]>,
+  recoveredIncident?: string,
 ) {
   const token = crypto.randomUUID();
   if (!await store.acquire(token, now())) return undefined;
   let runtime: MatchingRuntime;
   try {
+    if (recoveredIncident) await store.resumeDetails(recoveredIncident, now());
     runtime = matchingRuntimeForDay(await store.runtime(), now());
   } catch (error) {
     await store.release(token);
@@ -435,6 +438,8 @@ export async function startMatchingRun(
         await saveEntry(entry);
         return undefined;
       }
+      // 开始新的判断后，预算等待、模型退避和普通取数失败不沿用上次验证的编号。
+      delete entry.detailIncidentId;
       if (!live) {
         entry.attempts = 0;
         entry.retryAt = 0;
@@ -492,6 +497,8 @@ export async function startMatchingRun(
           return undefined;
         }
         if (detailed.detailsComplete === false) {
+          const incident = source.verificationIncident?.();
+          if (incident) entry.detailIncidentId = incident;
           // 校验失败沿用当前 catch 的错误反馈与清理路径。
           // noinspection ExceptionCaughtLocallyJS
           throw new Error("detail");

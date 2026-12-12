@@ -2412,11 +2412,7 @@ export function createRoutes(
     }
 
     try {
-      if (storage) {
-        await context.poller.runOnce(storage);
-      } else {
-        await context.poller.runOnce();
-      }
+      await context.scheduler.runManual(storage);
       return c.redirect(
         withPollResetFlag(
           safeRedirectPath(form.get("returnTo"), "/"),

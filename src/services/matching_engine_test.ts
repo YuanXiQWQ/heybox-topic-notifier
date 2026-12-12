@@ -10,7 +10,10 @@ import {
   matchingRuntimeForDay,
   startMatchingRun,
 } from "./matching_engine.ts";
-import { createDetailMonitor } from "./detail_alert.ts";
+import { changeAlert, createDetailMonitor } from "./detail_alert.ts";
+import { withSourceFailover } from "./heybox_source_failover.ts";
+import { controlVerification } from "../admin_verification.ts";
+import { createPollScheduler } from "../crons.ts";
 import type { AiDecision } from "./ai_matcher.ts";
 import { matchingDayMs, observeTopic } from "./matching_activity.ts";
 import type { TopicSource } from "./topic_source.ts";
@@ -321,9 +324,10 @@ async function fixture(
    * 执行一次可控时钟下的匹配会话并收集结果。
    *
    * @param {TopicPost[]} posts 帖子。
+   * @param {string} [incident] 本轮已确认恢复的验证故障。
    * @return {Promise<Array<unknown>>} 本次匹配结果。
    */
-  async function run(posts = [post()]): Promise<Array<unknown>> {
+  async function run(posts = [post()], incident?: string): Promise<Array<unknown>> {
     const matcher = createMatcher().createSession();
     const session = await startMatchingRun(
       app,
@@ -335,6 +339,7 @@ async function fixture(
       notifyAiFailure,
       notifySourceFailure,
       (id) => storage.listMatchesForPost(id),
+      incident,
     );
     assert(session);
     try {
@@ -763,6 +768,27 @@ Deno.test("rules use no AI while hybrid evaluates rules against full details", a
   }
 });
 
+Deno.test("补查保留已消费的 AI 额度，不提前重试预算排队的帖子", async () => {
+  const f = await fixture();
+  try {
+    f.app.matching!.dailyLimit = 1;
+    f.source.verificationIncident = () => "verified";
+    f.source.getPostDetails = (item) => Promise.resolve({ ...item, detailsComplete: false });
+    await f.run();
+    const key = await matchingHash(["topic", "p1"]);
+    assertEquals((await f.store.get(key))?.detailIncidentId, "verified");
+    await f.run([], "verified");
+    const limited = (await f.store.get(key))!;
+    assertEquals(limited.detailIncidentId, undefined);
+    assertEquals(limited.retryAt, f.now() + matchingDayMs);
+    await f.run([], "verified");
+    assertEquals(f.calls(), 1);
+    assertEquals((await f.store.get(key))?.retryAt, limited.retryAt);
+  } finally {
+    f.close();
+  }
+});
+
 Deno.test("daily limit reserves attempts and keeps posts queued after they leave the feed", async () => {
   const f = await fixture();
   try {
@@ -829,6 +855,93 @@ Deno.test("incomplete details classify once without caching a negative result", 
     f.advance(900000);
     await f.run();
     assertEquals(f.calls(), 1);
+  } finally {
+    f.close();
+  }
+});
+
+Deno.test("管理员验证通过后只补查一次，已离开列表的帖子仍能匹配并通知", async () => {
+  const f = await fixture();
+  try {
+    const admin = f.storage.administration!;
+    const user = f.storage.forUser("reader");
+    await f.storage.saveAccount({
+      id: "reader", username: "reader", createdAt: new Date().toISOString(),
+    });
+    await user.saveSettings({
+      ...f.app,
+      polling: { ...f.app.polling, enabled: true, intervalValue: 30, intervalUnit: "minute" },
+    });
+    await changeAlert(admin, (s) => {
+      s.rules = { minutes: 0, rounds: 1, all: false, notify: false };
+      return true;
+    });
+    let accepted = false, requests = 0, rounds = 0;
+    const matches: string[] = [];
+    const notifier = {
+      sendService: () => Promise.resolve({ provider: "disabled", sent: false } as const),
+      sendMatches: (records: { post: TopicPost }[]) => {
+        matches.push(...records.map((r) => r.post.id));
+        return Promise.resolve({ provider: "disabled", sent: true } as const);
+      },
+    };
+    const monitor = createDetailMonitor(f.storage, notifier);
+    const source = withSourceFailover([{
+      name: "oracle",
+      source: {
+        listLatestPosts: () => Promise.resolve(++rounds === 1 ? [post()] : []),
+        getPostDetails: (p) => {
+          requests++;
+          return Promise.resolve({
+            ...p, body: "求助", detailsComplete: accepted, detailCaptcha: !accepted,
+          });
+        },
+      },
+    }], { monitor, now: f.now });
+    const poller = createPoller({ ...f, source, matcher: createMatcher(), notifier });
+    const done = Promise.withResolvers<void>();
+    const scheduler = createPollScheduler({
+      poller, storage: f.storage,
+      monitor: {
+        begin: monitor.begin,
+        flush: async () => {
+          await monitor.flush();
+          if (accepted) done.resolve();
+        },
+      },
+    });
+    monitor.begin();
+    await poller.runOnce(user);
+    await monitor.flush();
+    assertEquals(await scheduler.tick(), false);
+    const id = (await admin.readAlert()).incident!.id;
+    const key = await matchingHash(["topic", "p1"]);
+    const waiting = await user.matching!.get(key);
+    assertEquals(waiting?.detailIncidentId, id);
+    assert(waiting!.retryAt > Date.now());
+    assertEquals(matches, []);
+    const form = { op: "frame", node: "oracle", tab: crypto.randomUUID(), id };
+    const nodes = new Map([["oracle", () => Promise.resolve(Response.json({ accepted }))]]);
+    /** @return {Promise<Response>} 提交同一事件的验证状态帧。 */
+    const frame = () => controlVerification(admin, nodes, form, "grant", source, scheduler.recover);
+    await frame();
+    assertEquals((await admin.readAlert()).incident?.id, id);
+    assertEquals(requests, 1);
+    f.advance(6000);
+    f.decide({
+      decision: "match", reason: "需要帮助", inputTokens: 4, outputTokens: 1, usageKnown: true,
+    });
+    accepted = true;
+    const responses = await Promise.all([frame(), frame()]);
+    assertEquals(responses.map((r) => r.status).sort(), [200, 410]);
+    await done.promise;
+    await scheduler.stop();
+    assertEquals((await admin.readAlert()).incident, undefined);
+    assertEquals(source.verificationPending?.(), false);
+    assertEquals((await user.matching!.get(key))?.pendingPost, undefined);
+    assertEquals(rounds, 2);
+    assertEquals(requests, 2);
+    assertEquals(matches, ["p1"]);
   } finally {
     f.close();
   }

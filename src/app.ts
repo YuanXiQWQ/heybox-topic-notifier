@@ -212,7 +212,10 @@ export function createApplication(pollingContext?: PollingContext) {
       if (session) c.header("x-app-user", session.userId);
     }
   });
-  app.route("/admin", createAdminRoutes(context.storage, context.config.totp, context.source));
+  app.route("/admin", createAdminRoutes(
+    context.storage, context.config.totp, context.source, undefined,
+    context.scheduler.recover,
+  ));
   app.route("/api/app-notifications", createWebPushRoutes(context.storage));
   app.route("/", createRoutes(context));
 

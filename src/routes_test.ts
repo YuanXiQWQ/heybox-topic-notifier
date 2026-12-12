@@ -2752,8 +2752,8 @@ Deno.test("simulate match preserves dashboard table query", async () => {
 
 Deno.test("run now preserves dashboard table query and requests reset animation", async () => {
   const app = createRoutes({
-    poller: {
-      runOnce: () => Promise.resolve(),
+    scheduler: {
+      runManual: () => Promise.resolve(),
     },
   } as unknown as AppContext);
   const form = new URLSearchParams();
@@ -2776,8 +2776,8 @@ Deno.test("run now preserves dashboard table query and requests reset animation"
 Deno.test("run now rate limits repeated manual polling attempts", async () => {
   let runs = 0;
   const app = createRoutes({
-    poller: {
-      runOnce: () => {
+    scheduler: {
+      runManual: () => {
         runs += 1;
         return Promise.resolve();
       },
@@ -2812,10 +2812,8 @@ Deno.test("run now rate limits repeated manual polling attempts", async () => {
 Deno.test("dashboard state ticks scheduler only when requested", async () => {
   let ticks = 0;
   const app = createRoutes({
-    poller: {
-      runOnce: () => Promise.resolve(),
-    },
     scheduler: {
+      runManual: () => Promise.resolve(),
       tick: () => {
         ticks += 1;
         return Promise.resolve(true);
