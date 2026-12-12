@@ -1,5 +1,5 @@
 /** @file 在真实设置页提交 First Trumpet，并检查白夜入场钟声、警报与背景音乐。 */
-const {app, BrowserWindow, session, net, ipcMain} = require('electron');
+const {app, BrowserWindow, session, net, ipcMain} = require('../support/quiet-electron.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -12,6 +12,7 @@ const {applicationUserAgent} = require('../../policy.cjs');
 const root = path.resolve(__dirname, '../../../..');
 app.setPath('userData', process.argv[2]);
 app.setName('小黑盒话题提醒');
+app.setAppUserModelId('io.github.yuanxiqwq.heyboxnotifier.account-test');
 app.enableSandbox();
 let window, server, saved = 0, badNavigation = 0, settings, adventSettings, themeSettings, pollingSettings, profileSettings;
 

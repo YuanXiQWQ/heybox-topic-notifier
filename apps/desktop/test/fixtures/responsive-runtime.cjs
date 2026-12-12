@@ -1,5 +1,5 @@
 /** @file 在隔离 Electron 中验证真实表单、本地落盘、慢请求、失败恢复和离线跨页。 */
-const {app, BrowserWindow, ipcMain} = require('electron');
+const {app, BrowserWindow, ipcMain} = require('../support/quiet-electron.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
