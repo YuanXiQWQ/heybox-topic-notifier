@@ -546,7 +546,8 @@ async function openApplicationNotification(data) {
     const requested = new URL(data?.path || '/', self.location.origin);
     if (
         requested.origin === self.location.origin &&
-        (['/', '/history'].includes(requested.pathname) || /^\/admin\?verify=[a-f0-9-]{36}$/.test(data?.path || ''))
+        (['/', '/history'].includes(requested.pathname) || data.path === '/settings' ||
+          /^\/admin\?verify=[a-f0-9-]{36}$/.test(data?.path || ''))
     ) url = requested;
   } catch {
     // 无效路径使用工作区首页。

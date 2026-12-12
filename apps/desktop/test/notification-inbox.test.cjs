@@ -153,6 +153,35 @@ test('notifications recheck the account after a pending request and before openi
   assert.equal(context.shown[0].closed, true);
 });
 
+test('帖子展示失败不阻断设置和验证提醒，仅重试失败的分组', async () => {
+  const context = harness();
+  await context.handlers.get('app:notifications')(context.event, true);
+  const path = '/admin?verify=fc4c9bb6-4678-46cc-92d4-90db368eb30a';
+  context.readWith(() => ({userId: 'alice', cursor: '4', events: [
+    {id: 'post', kind: 'match', cursor: '1', title: 'App', body: 'Post', path: '/'},
+    {id: 'notice', kind: 'service', cursor: '2', title: 'Settings', body: 'One', path: '/settings'},
+    {id: 'alert', kind: 'service', cursor: '3', title: 'Alert', body: 'Verify', path},
+    {id: 'notice2', kind: 'service', cursor: '4', title: 'Settings', body: 'Two', path: '/settings'},
+  ]}));
+  context.displayWith('');
+  const pending = context.api.inbox.poll();
+  while (!context.shown.length) await new Promise(resolve => setImmediate(resolve));
+  context.displayWith('show');
+  context.shown[0].events.get('failed')();
+  await assert.rejects(() => pending, /Notification failed/);
+  assert.equal(context.device.value.notifications.cursor, '');
+  assert.equal(context.shown[1].data.body, 'One\nTwo');
+  await context.api.inbox.poll();
+  assert.equal(context.device.value.notifications.cursor, '4');
+  assert.equal(context.shown.length, 4);
+  assert.equal(context.shown[3].data.body, 'Post');
+  for (const item of context.shown.slice(1)) {
+    assert.ok(!item.closed);
+    await item.events.get('click')();
+  }
+  assert.deepEqual(context.opened, ['/settings', path, '/'].map(route => 'https://heybox.yuanxiqwq.top' + route));
+});
+
 test('管理员验证事件与帖子同时到达时保留各自的点击入口', async () => {
   const context = harness();
   await context.handlers.get('app:notifications')(context.event, true);
@@ -163,6 +192,16 @@ test('管理员验证事件与帖子同时到达时保留各自的点击入口',
   ]}));
   await context.api.inbox.poll();
   assert.equal(context.shown.length, 2);
+  assert.ok(context.shown.every(item => !item.closed));
+  await context.shown[0].events.get('click')();
+  context.readWith(() => ({userId: 'alice', cursor: '3', events: [
+    {id: 'next', kind: 'match', cursor: '3', title: 'App', body: 'Next', path: '/'},
+  ]}));
+  await context.api.inbox.poll();
+  assert.equal(context.shown[0].closed, true);
+  assert.ok(!context.shown[1].closed);
   await context.shown[1].events.get('click')();
-  assert.deepEqual(context.opened, ['https://heybox.yuanxiqwq.top' + path]);
+  assert.deepEqual(context.opened, ['https://heybox.yuanxiqwq.top/', 'https://heybox.yuanxiqwq.top' + path]);
+  await context.api.inbox.setEnabled(false);
+  assert.ok(context.shown.every(item => item.closed));
 });

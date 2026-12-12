@@ -455,6 +455,8 @@ Deno.test("push worker suppresses notifications for a different logged-in accoun
   await api.openApplicationNotification(reminder);
   assertEquals(shown.length, 2);
   assertEquals(opened.length, 3);
+  await api.openApplicationNotification({ ...reminder, path: "/settings" });
+  assertEquals(opened[3], "https://example.com/settings");
   scope.fetch = () =>
     Promise.resolve(Response.json({ userId: "bob", enabled: true }));
   await api.openApplicationNotification({
