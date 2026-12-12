@@ -37,6 +37,22 @@
 unit 将内存限制为 320 MiB、CPU 限制为 75%。JVM 只在注册或续期时启动，最大堆 128
 MiB，单次采集限时 20 秒。需为主应用和操作系统保留额外内存。无图形桌面要求。
 
+## 随正式站自动升级
+
+在与网站同机且已安装 SDK 和验证服务的节点上，将 `ops/sync_sdk.sh` 安装到
+`/usr/local/lib/heybox-deploy/sync_sdk.sh`，将 `ops/heybox-sdk-sync.service` 和
+`ops/heybox-sdk-sync.timer` 安装到 `/etc/systemd/system/`。文件归 root 持有。
+执行 `systemctl daemon-reload`、`systemctl start heybox-sdk-sync.service` 和
+`systemctl enable --now heybox-sdk-sync.timer`。定时器每五分钟检查一次。
+
+部署器核对正式站通过健康检查后写入的提交号、发行链接和进程工作目录。
+版本发生变化时先准备依赖，再切换 SDK 和验证服务，检查两个进程的版本、健康接口和验证入口。
+若 Java 源码或 Maven 配置变化，需要按安装步骤为目标提交预构建运行库。系统服务文件和部署器由管理员单独安装。
+
+使用 `journalctl -u heybox-sdk-sync.service` 检查结果。切换失败会恢复旧目录，切换中断会在下次检查时恢复。
+同一失败提交暂停自动重试。解决故障并核对目标提交后，移除
+`/opt/heybox-sdk-details/failed-sha` 并手动启动同步服务即可重试。
+
 ## 身份、冷却与恢复
 
 `identity.json` 保存固定绑定、SDK
