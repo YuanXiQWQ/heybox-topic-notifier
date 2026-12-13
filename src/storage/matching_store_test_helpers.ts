@@ -38,6 +38,9 @@ export async function verifyMatchingStore(
   };
   await store.put(base);
   assertEquals(await other.get("keep"), undefined);
+  assertEquals(await store.getMany(["keep", "absent"]), [base]);
+  assertEquals(await other.getMany(["keep"]), []);
+  assertEquals(await store.getMany([]), []);
   await store.put({ ...base, key: "expired", expiresAt: now - 1 });
   const queued = {
     id: "post",
@@ -144,4 +147,29 @@ export async function verifyMatchingStore(
     (await store.pending("insufficient-topic", now)).map((entry) => entry.key),
     ["insufficient-due"],
   );
+  const waiting = {
+    ...legacy, topicId: "verification", attempts: 0, detailAttempts: 2,
+    detailIncidentId: "active", retryAt: now + 600000,
+  };
+  for (let n = 0; n < 22; n++) {
+    await store.put({ ...waiting, key: "delayed-" + n });
+  }
+  await other.put({ ...waiting, key: "another" });
+  await store.put({ ...waiting, key: "old", detailIncidentId: "old" });
+  await store.put({ ...waiting, key: "stale", expiresAt: now });
+  await store.put({ ...waiting, key: "budget", detailIncidentId: undefined });
+  await store.resumeDetails("active", now);
+  assertEquals((await store.pending("verification", now)).length, 20);
+  for (let n = 0; n < 22; n++) {
+    const resumed = await store.get("delayed-" + n);
+    assertEquals(resumed?.retryAt, 0);
+    assertEquals(resumed?.detailAttempts, 0);
+    assertEquals(resumed?.detailIncidentId, undefined);
+  }
+  for (const key of ["old", "stale", "budget"]) {
+    assertEquals((await store.get(key))?.retryAt, waiting.retryAt);
+  }
+  assertEquals((await other.get("another"))?.retryAt, waiting.retryAt);
+  assertEquals((await store.get("legacy-detail"))?.retryAt, now + 300000);
+  assertEquals(await store.pending("insufficient-topic", now - 1), []);
 }

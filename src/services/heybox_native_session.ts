@@ -162,9 +162,10 @@ export function createNativeSessionDetails(options: NativeSessionOptions) {
   /**
    * 在共享冷却之外读取同一设备的当前 SDK 标识，并使用既有完整正文解析器。
    * @param {TopicPost} post 原列表帖子。
+   * @param {number} [page] 评论页码。
    * @return {Promise<TopicPost>} 完整详情或明确未完成的原记录。
    */
-  async function read(post: TopicPost): Promise<TopicPost> {
+  async function read(post: TopicPost, page = 1): Promise<TopicPost> {
     if (persistenceFailed || now() < retryAt) return unavailable(post);
     try {
       const session = requireNativeSession(
@@ -198,7 +199,7 @@ export function createNativeSessionDetails(options: NativeSessionOptions) {
           }),
       });
       await persist(now() + interruptedRequestCooldownMs);
-      const result = await source.getPostDetails!(post);
+      const result = await source.getPostDetails!(post, page);
       retryAt = Math.max(retryAt, now() + source.detailRetryAfter!() * 1000);
       await persist(retryAt);
       if (tokenRejected || result.detailsComplete) {
@@ -226,9 +227,10 @@ export function createNativeSessionDetails(options: NativeSessionOptions) {
     /**
      * 排队使用固定匿名设备，后续请求发送前重新检查上游冷却。
      * @param {TopicPost} post 原列表帖子。
+     * @param {number} [page] 评论页码。
      * @return {Promise<TopicPost>} 已校验的完整详情或未完成记录。
      */
-    getPostDetails(post: TopicPost): Promise<TopicPost> {
+    getPostDetails(post: TopicPost, page = 1): Promise<TopicPost> {
       if (
         !/^[a-zA-Z0-9_-]{1,128}$/.test(post.id) || pending >= maxPendingRequests
       ) {
@@ -236,7 +238,7 @@ export function createNativeSessionDetails(options: NativeSessionOptions) {
       }
       pending++;
       const snapshot = structuredClone(post);
-      const request = queue.then(() => read(snapshot)).finally(() => pending--);
+      const request = queue.then(() => read(snapshot, page)).finally(() => pending--);
       queue = request.then(() => {}, () => {});
       return request;
     },

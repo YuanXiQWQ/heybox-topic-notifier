@@ -1,5 +1,5 @@
 /** @file 使用中文应用名和真实 Electron 协议验证导航、重新开窗及离线快照。 */
-const {app, BrowserWindow, session, net, ipcMain} = require('electron');
+const {app, BrowserWindow, session, net, ipcMain} = require('../support/quiet-electron.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -92,7 +92,7 @@ async function verifyOfflineFinale() {
   const asset = '/static/fun/lobotomy-corp/Assets/Resources/sounds/creature/silentorchestra/Sym_movment_5_finale.ogg';
   const original = await fs.readFile(path.join(root, asset));
   const size = original.length;
-  window.webContents.setAudioMuted(true);
+  assert.ok(window.webContents.isAudioMuted());
   const result = await window.webContents.executeJavaScript(`(async (asset, size) => {
     const url = asset + '?offline-audio';
     const request = (range) => fetch(url, {headers: {range}});

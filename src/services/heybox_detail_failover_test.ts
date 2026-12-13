@@ -323,6 +323,8 @@ Deno.test("两层鉴权中继只传递真实验证类别，回退成功、冷却
     begin: () => {},
     flush: () => Promise.resolve(),
     pending: () => false,
+    incident: () => "incident",
+    resolved: () => {},
     /** @param {string[] | null} nodes 记录实际取数结果。 @return {Promise<void>} 结果已收集。 */
     observe(nodes: string[] | null) {
       outcomes.push(nodes);
@@ -377,11 +379,38 @@ Deno.test("两层鉴权中继只传递真实验证类别，回退成功、冷却
   const result = await source.getPostDetails!(post);
   assertEquals(result.detailCaptcha, undefined);
   assertEquals(outcomes, [null, ["aliyun", "oracle"]]);
+  assertEquals(source.verificationIncident?.(), "incident");
   await source.getPostDetails!({ ...post, id: "waiting" });
+  assertEquals(source.verificationIncident?.(), "incident");
   assertEquals(outcomes.length, 2);
   backupWorks = true;
   time += 1000000;
   await source.getPostDetails!(post);
   await source.getPostDetails!(post);
   assertEquals(outcomes, [null, ["aliyun", "oracle"], null]);
+});
+
+Deno.test("出口恢复重试时若仅有网络错误，不再沿用验证退避", async () => {
+  const { withOrderedDetailFailover } = await import("./heybox_detail_failover.ts");
+  let time = 0;
+  const source = withOrderedDetailFailover([{
+    name: "oracle",
+    source: {
+      listLatestPosts: () => Promise.resolve([]),
+      getPostDetails: (item) => time === 0
+        ? Promise.resolve({ ...item, detailsComplete: false, detailCaptcha: true })
+        : Promise.reject(new Error("offline")),
+    },
+  }], {
+    now: () => time,
+    monitor: {
+      begin: () => {}, flush: () => Promise.resolve(), pending: () => true,
+      observe: () => Promise.resolve(), incident: () => "incident", resolved: () => {},
+    },
+  });
+  await source.getPostDetails!(post);
+  assertEquals(source.verificationIncident?.(), "incident");
+  time += 61000;
+  await source.getPostDetails!(post);
+  assertEquals(source.verificationIncident?.(), undefined);
 });

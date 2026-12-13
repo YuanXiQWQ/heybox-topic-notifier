@@ -6,13 +6,13 @@ import type { UserStorage } from "../storage/types.ts";
  * 返回仍需提醒的帖子及独立服务通知。旧命中通知指向工作区，过滤项也由批次游标确认。
  * @param {UserStorage} storage 当前账号的存储。
  * @param {string | undefined} after 已消费游标，省略时只初始化。
- * @param {()=>Promise<boolean>} [allowVerification] 验证通知当前是否允许投递。
+ * @param {()=>Promise<string | undefined>} [verificationPath] 读取当前账号可接收的验证路径。
  * @return {Promise<object>} 已过滤事件、原始末尾游标和后续分页标志。
  */
 export async function readActiveNativeNotifications(
   storage: UserStorage,
   after?: string,
-  allowVerification?: () => Promise<boolean>,
+  verificationPath?: () => Promise<string | undefined>,
 ) {
   if (!storage.nativeNotifications) {
     throw new Error("Notifications unavailable");
@@ -24,12 +24,18 @@ export async function readActiveNativeNotifications(
   /** @param {typeof batch.events[number]} event 通知。 @return {boolean} 是否为管理员通知。 */
   const restricted = (event: typeof batch.events[number]) =>
     event.path?.startsWith("/admin");
-  let permitted: boolean | undefined;
+  /** 同一次分页补取只读取一次管理员状态，空值表示无权接收。 */
+  let permitted: string | null | undefined;
+  /** @param {typeof batch.events[number]} event 收件箱通知。 @return {boolean} 是否为当前有效的验证提醒。 */
+  const current = (event: typeof batch.events[number]) =>
+    event.kind === "service" && event.path === permitted;
   if (batch.events.some(restricted)) {
-    permitted = await allowVerification?.() ?? false;
+    permitted = await verificationPath?.() ?? null;
   }
-  if (!matches.length && permitted !== false) {
-    return { ...batch, hasMore: batch.events.length === 100 };
+  if (!matches.length) {
+    const events = batch.events.filter((event) => !restricted(event) || current(event));
+    const hasMore = batch.events.length === 100;
+    if (events.length || !hasMore) return { ...batch, events, hasMore };
   }
   const references = storage.listPendingMatchReferences
     ? await storage.listPendingMatchReferences()
@@ -46,7 +52,7 @@ export async function readActiveNativeNotifications(
   /** @param {typeof batch.events[number]} event 已保存的事件。 @return {boolean} 是否仍应提醒。 */
   const isActive = (event: typeof batch.events[number]) =>
     restricted(event)
-      ? permitted === true
+      ? current(event)
       : event.kind === "match"
       ? ids.has(event.matchId ?? "")
       : event.kind === "service" || event.path !== "/history" ||
@@ -60,7 +66,7 @@ export async function readActiveNativeNotifications(
     }
     batch = next;
     if (permitted === undefined && batch.events.some(restricted)) {
-      permitted = await allowVerification?.() ?? false;
+      permitted = await verificationPath?.() ?? null;
     }
     active = batch.events.filter(isActive);
   }

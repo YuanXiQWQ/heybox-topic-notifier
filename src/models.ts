@@ -107,6 +107,8 @@ export type AppSettings = {
  * 小黑盒话题帖子。
  */
 export type TopicPost = {
+  /** 话题列表提供的评论数量和最近回复时间，用于识别需要重新检查的帖子。 */
+  commentActivity?: string;
   /** 详情请求是否取得完整正文；失败时禁止把信息缺失作为 AI 未命中缓存。 */
   detailsComplete?: boolean;
   /** 上游明确确认内容已删除；不将验证码、空响应或网络故障视为删除。 */
@@ -116,6 +118,10 @@ export type TopicPost = {
   /** 本机请求预算要求的最早重试时间；排队不代表上游故障。 */
   detailDeferredUntil?: number;
   body: string;
+  /** 与回复对应的主评论摘要，只用作增量分类的上下文。 */
+  replyParents?: string[];
+  /** 只在送入分类器的临时副本中标记增量内容。 */
+  incremental?: boolean;
   commentReplies: string[];
   comments: string[];
   excerpt: string;
@@ -145,6 +151,9 @@ export type MatchResult = {
   location: MatchResultLocation;
 };
 
+/** 帖子在匹配配置下的累计回访用量。 */
+export type RevisitState = { startedAt: number; checks: number };
+
 /**
  * 关键词或 AI 命中记录。
  */
@@ -152,6 +161,8 @@ export type MatchRecord = MatchResult & {
   completedAt?: string;
   /** 帖子详情最近一次刷新时间；用于限制已命中帖子重抓详情的频率。 */
   detailRefreshedAt?: string;
+  /** 从首次判断起累计的详情回访，不随命中或日期切换重置。 */
+  revisit?: RevisitState;
   id: string;
   matchedAt: string;
   notifiedAt?: string;

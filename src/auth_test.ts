@@ -589,7 +589,7 @@ Deno.test("auth pages submit email verification with the selected locale", async
   );
 });
 
-Deno.test("logout preserves the selected locale", async () => {
+Deno.test("logout preserves the selected locale and clears the administrator session", async () => {
   const storage = createMemoryStorage();
   const app = createTestApp(storage);
   const registration = await register(app, "alice", "correct-password");
@@ -603,6 +603,11 @@ Deno.test("logout preserves the selected locale", async () => {
 
   assertEquals(response.status, 303);
   assertEquals(response.headers.get("location"), "/login?locale=en-GB");
+  const cookies = response.headers.getSetCookie();
+  assertEquals(cookies.some((value) =>
+    value.startsWith("heybox_admin_session=; Path=/admin; Max-Age=0;")
+  ), true);
+  assertEquals(cookies.some((value) => value.startsWith("heybox_session=")), true);
 });
 
 Deno.test("auth routes reject email verification without Turnstile token when enabled", async () => {

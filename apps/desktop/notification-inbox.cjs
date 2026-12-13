@@ -21,8 +21,8 @@ function createNotificationInbox({webSession, device, origin, Notification, icon
   let polling;
   /** 设备开关变更序号使旧的开启请求不能覆盖较新的关闭操作。 */
   let notificationRevision = 0;
-  /** 当前会话展示的通知，退出登录时撤回。 */
-  const visibleNotifications = new Set();
+  /** 记录每条可见通知所属的分组，退出登录时统一撤回。 */
+  const visibleNotifications = new Map();
 
   webSession.cookies.on('changed', (_event, cookie, _cause, removed) => {
     if (
@@ -103,7 +103,7 @@ function createNotificationInbox({webSession, device, origin, Notification, icon
   async function disableNotifications() {
     notificationRevision++;
     device.value.notifications = {enabled: false};
-    for (const notification of visibleNotifications) notification.close();
+    for (const notification of visibleNotifications.keys()) notification.close();
     visibleNotifications.clear();
     await device.save();
     emitState();
@@ -121,7 +121,7 @@ function createNotificationInbox({webSession, device, origin, Notification, icon
   }
 
   /**
-   * 在账号和会话仍相同时合并分页积压；成功展示摘要后确认事件和已过滤项。
+   * 同一会话按点击目标合并积压，各组独立展示和重试，整批成功后确认游标。
    * @return {Promise<void>} 通知处理结束。
    */
   async function consumeNotifications() {
@@ -166,13 +166,18 @@ function createNotificationInbox({webSession, device, origin, Notification, icon
       await disableNotifications();
       return;
     }
-    // 验证提醒独立显示，和命中同时到达也保留管理员入口。
-    /** @param {object} item 收件箱事件。 @return {boolean} 是否为站内验证提醒。 */
-    const isVerification = (item) => item.kind === 'service' && /^\/admin\?verify=[a-f0-9-]{36}$/.test(item.path);
-    const groups = [events.filter(item => !isVerification(item)), ...events.filter(isVerification).map(item => [item])];
-    for (const events of groups) {
-      if (!events.length) continue;
-      const event = events[0];
+    const groups = new Map();
+    for (const item of events) {
+      // 旧命中使用 /history，和其它命中一样在工作区处理。
+      const verification = item.kind === 'service' && /^\/admin\?verify=[a-f0-9-]{36}$/.test(item.path);
+      const route = verification || (item.kind !== 'match' && item.path === '/settings') ? item.path : '/';
+      if (!groups.has(route)) groups.set(route, []);
+      groups.get(route).push(item);
+    }
+    let failure;
+    const displayed = new Set(binding.seen);
+    for (const [route, items] of groups) {
+      const event = items[0];
       const current = await sessionFingerprint();
       if (device.value.notifications !== binding) return;
       if (current !== binding.session) {
@@ -180,15 +185,11 @@ function createNotificationInbox({webSession, device, origin, Notification, icon
         return;
       }
       const notification = new Notification({
-        title: String(event.title).slice(0, 120) + (events.length > 1 ? ` (${events.length})` : ''),
-        body: events.slice(0, 3).map((item) => String(item.body)).join('\n').slice(0, 300),
+        title: String(event.title).slice(0, 120) + (items.length > 1 ? ` (${items.length})` : ''),
+        body: items.slice(0, 3).map((item) => String(item.body)).join('\n').slice(0, 300),
         icon,
         silent: false,
       });
-      // 旧收件箱用 /history 表示命中，点击后仍应打开待处理的工作区。
-      const opensWorkspace = events.length > 1 || event.kind === 'match' ||
-          (!event.kind && event.path === '/history');
-      const route = opensWorkspace || !(isVerification(event) || event.path === '/settings') ? '/' : event.path;
       notification.on('click', async () => {
         try {
           const current = await sessionFingerprint();
@@ -207,13 +208,21 @@ function createNotificationInbox({webSession, device, origin, Notification, icon
         }
       });
       notification.on('close', () => visibleNotifications.delete(notification));
-      visibleNotifications.add(notification);
-      await showNotification(notification);
+      const group = route.startsWith('/admin?') ? 'verification' : route;
+      visibleNotifications.set(notification, group);
+      try {
+        await showNotification(notification);
+      } catch (error) {
+        failure ??= error;
+        continue;
+      }
       if (device.value.notifications !== binding || await sessionFingerprint() !== binding.session) {
         notification.close();
         return;
       }
-      for (const previous of visibleNotifications) if (previous !== notification) {
+      for (const item of items) displayed.add(item.id);
+      for (const [previous, previousGroup] of visibleNotifications) {
+        if (previous === notification || previousGroup !== group) continue;
         previous.close();
         visibleNotifications.delete(previous);
       }
@@ -221,8 +230,8 @@ function createNotificationInbox({webSession, device, origin, Notification, icon
     if (device.value.notifications !== binding) return;
     if (cursor === binding.cursor && !events.length) return;
     const previousCursor = binding.cursor, previousSeen = binding.seen;
-    binding.cursor = cursor;
-    binding.seen = [...ids].slice(-2048);
+    if (!failure) binding.cursor = cursor;
+    binding.seen = [...(failure ? displayed : ids)].slice(-2048);
     try {
       await device.save();
     } catch (error) {
@@ -230,6 +239,7 @@ function createNotificationInbox({webSession, device, origin, Notification, icon
       binding.seen = previousSeen;
       throw error;
     }
+    if (failure) throw failure;
   }
 
   /**

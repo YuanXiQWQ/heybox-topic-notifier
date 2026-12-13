@@ -57,9 +57,11 @@ export type RateLimitHit = {
 /**
  * 已命中帖子的精简索引条目。
  *
- * 索引只保留帖子 ID 与详情刷新时间，避免轮询时为读取整条命中记录解析正文与评论。
+ * 索引只保留帖子 ID、评论变化标记、详情刷新时间与回访计数，避免轮询时为读取整条命中记录解析正文与评论。
  */
 export type MatchedPostIndexEntry = {
+  revisit?: MatchRecord["revisit"];
+  commentActivity?: string;
   detailRefreshedAt?: string;
   postId: string;
 };

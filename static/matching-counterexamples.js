@@ -362,6 +362,7 @@ globalThis.initMatchingCounterexamples = function (
       button.setAttribute("aria-expanded", "false");
     }
   }
+  root.addEventListener("settings-drawer-close", close);
   /**
    * 打开卡片内的历史选择表。
    * @param {HTMLButtonElement} button 触发按钮。

@@ -187,6 +187,7 @@ function harness(options = {}) {
       context,
   );
   const cookies = new EventEmitter();
+  cookies.remove = async () => {};
   cookies.get = () => Promise.resolve(cookie ? [{value: cookie}] : []);
   const api = setup(window, device, {
     cookies,

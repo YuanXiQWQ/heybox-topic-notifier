@@ -1,0 +1,11 @@
+# 独立检查已验收的网站版本，避免影响网站发布和其它取数出口。
+[Unit]
+Description=Check the deployed Heybox SDK revision
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

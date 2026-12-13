@@ -57,7 +57,6 @@ export function renderVerification(
     e(m.verificationError)
   }" data-loading="${e(m.verificationLoading)}">
  <p role="status" data-verification-status hidden></p>
- <a href="/admin" data-reunlock hidden>${e(m.adminConfirmIdentity)}</a>
  <article class="admin-card verification-alert" data-incident="${
     i?.id ?? ""
   }" data-since="${i?.since ?? 0}" ${i ? "" : "hidden"}>

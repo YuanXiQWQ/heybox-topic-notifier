@@ -2,12 +2,15 @@
  * @file 本文件负责轮询话题帖子、执行规则或 AI 匹配并触发通知。
  */
 import { resolvePolling } from "../../static/polling-schedule-core.js";
+import { isAdministrator } from "../auth/roles.ts";
 import type { PollingSettings } from "../models.ts";
 import type { AppSettings, MatchRecord, MatchResult } from "../models.ts";
 import type { MatchedPostIndexEntry, Storage } from "../storage/types.ts";
 import type { createMatcher } from "./matcher.ts";
 import type { createNotifier } from "./notifier.ts";
+import { limitComments, matchScope, readMatchDetails, revisitDue } from "./match_details.ts";
 import type { TopicSource } from "./topic_source.ts";
+import { canRevisit } from "./matching_revisit.ts";
 import { startMatchingRun } from "./matching_engine.ts";
 import { matchingForProfile } from "./matching_profiles.ts";
 import { createAiMatcher } from "./ai_matcher.ts";
@@ -25,11 +28,6 @@ type PollStorage = Pick<
   | "userId"
   | "notificationOutbox"
 >;
-
-/**
- * 已命中帖子的详情刷新间隔。
- */
-export const postDetailRefreshIntervalMs = 6 * 60 * 60 * 1000;
 
 /** 支持按账号选择应用通知设备的通知器契约。 */
 type PollNotifier = {
@@ -96,15 +94,17 @@ export function createPoller(
     },
 
     /**
-     * 按当前有效时段执行话题查询和判定，将回退提示随正常命中发送；同一用户由持久化租约串行化。
+     * 按当前有效时段轮询并匹配，普通详情故障只通知受影响的普通账号，验证提醒由全站监控处理。
      *
      * @param {PollStorage} runStorage 本次轮询使用的用户存储。
      * @param {AppSettings} runSettings 调度时已确定生效时段的设置快照。
+     * @param {string} [recoveredIncident] 验证补查时解除对应故障的详情等待。
      * @return {Promise<void>} 本次轮询完成后的 Promise。
      */
     async runOnce(
       runStorage: PollStorage = storage,
       runSettings?: AppSettings,
+      recoveredIncident?: string,
     ): Promise<void> {
       const base = runSettings ?? await runStorage.getSettings();
       const settings = runSettings ??
@@ -145,6 +145,11 @@ export function createPoller(
             },
             async (id) => {
               if (!notifier.sendService) return false;
+              // 投递前读取当前角色，覆盖故障期间提权和升级前已持久化的待发提醒。
+              if (runStorage.userId) {
+                const account = await storage.getAccountById(runStorage.userId);
+                if (!account || isAdministrator(account)) return false;
+              }
               const { sourceFailureNotification } = await import(
                 "./service_notification.ts"
               );
@@ -155,6 +160,7 @@ export function createPoller(
               )).sent;
             },
             (id) => runStorage.listMatchesForPost(id),
+            recoveredIncident,
           );
           if (!cached) return;
         } else if (
@@ -185,37 +191,68 @@ export function createPoller(
             ...topic.keywordRules,
           ];
 
+          const profile = matchingForProfile(settings, topic.profileId);
+          const scope = matchScope(profile, keywordRules);
+
           for (const post of posts) {
             const matchedPost = matchedPostIndex.get(post.id);
 
             if (matchedPost) {
               if (
-                shouldRefreshPostDetails(matchedPost.detailRefreshedAt, runAt)
+                !matchedPost.detailRefreshedAt || (scope.revisit && revisitDue(
+                  Date.parse(matchedPost.detailRefreshedAt ?? ""), Date.parse(runAt),
+                  profile.revisitMinutes, matchedPost.commentActivity,
+                  scope.comments ? post.commentActivity : undefined,
+                ))
               ) {
-                const refreshedPost = await resolvePostDetails(source, post);
+                // 已命中只刷新详情，不再调用 AI。索引能确定停止时不再读取整条历史。
+                if (matchedPost.detailRefreshedAt && matchedPost.revisit &&
+                  !canRevisit(matchedPost.revisit, profile, Date.parse(runAt))) continue;
+                const records = await runStorage.listMatchesForPost(post.id);
+                if (!records.length) continue;
+                const visit = matchedPost.revisit ?? records[0].revisit ?? {
+                  startedAt: Date.parse(records[0].matchedAt) || Date.parse(runAt),
+                  checks: 0,
+                };
+                // 缺少索引进度时按命中时间判断，首次补全失败仍允许重试。
+                if (matchedPost.detailRefreshedAt && !matchedPost.revisit && !canRevisit(
+                  visit, profile, Date.parse(runAt),
+                )) continue;
+                const refreshedPost = await readMatchDetails(source, post, scope);
                 if (
                   refreshedPost.detailsComplete === false &&
                   refreshedPost.detailUnavailable !== "deleted"
                 ) continue;
+                matchedPost.revisit = {
+                  ...visit, checks: visit.checks + Number(Boolean(matchedPost.detailRefreshedAt)),
+                };
                 await refreshMatchedPostRecords(
                   runStorage,
-                  await runStorage.listMatchesForPost(post.id),
+                  records,
                   refreshedPost,
                   runAt,
+                  matchedPost.revisit,
                 );
                 matchedPost.detailRefreshedAt = runAt;
+                matchedPost.commentActivity = post.commentActivity;
               }
               continue;
             }
 
-            const match = cached
+            let details: MatchRecord["post"] | undefined;
+            let match = cached
               ? await cached.findMatch(post, topic, keywordRules)
-              : await matching.findMatch(post, keywordRules);
+              : await matching.findMatch(limitComments(post, scope), keywordRules);
+            if (!cached && !match && scope.details && source.getPostDetails) {
+              details = await readMatchDetails(source, post, scope);
+              match = await matching.findMatch(details, keywordRules);
+            }
             if (!match || matchedPostIds.has(post.id)) {
               continue;
             }
 
-            const detailedPost = await resolvePostDetails(source, post);
+            const detailedPost = details ?? cached?.matchedDetail(post.id) ??
+              await readMatchDetails(source, post, scope);
             if (detailedPost.detailUnavailable === "deleted") continue;
             const result: MatchResult = match;
             const record: MatchRecord = {
@@ -228,6 +265,7 @@ export function createPoller(
               ...match,
               kind: result.kind ?? "keyword",
               matchedAt: runAt,
+              revisit: cached?.matchedRevisit(post.id) ?? { startedAt: Date.parse(runAt), checks: 0 },
               post: detailedPost,
             };
 
@@ -236,6 +274,8 @@ export function createPoller(
             matchedPostIds.add(record.post.id);
             matchedPostIndex.set(record.post.id, {
               detailRefreshedAt: record.detailRefreshedAt,
+              revisit: record.revisit,
+              commentActivity: post.commentActivity,
               postId: record.post.id,
             });
           }
@@ -332,32 +372,6 @@ async function notifyMatchedRecords(
   return result.sent;
 }
 
-async function resolvePostDetails(
-  source: TopicSource,
-  post: MatchRecord["post"],
-) {
-  return source.getPostDetails ? await source.getPostDetails(post) : post;
-}
-
-/**
- * 判断已命中帖子的详情是否需要重新抓取。
- *
- * @param detailRefreshedAt 上次详情刷新时间。
- * @param now 本次轮询时间。
- * @return 超过刷新间隔或从未刷新时返回 true。
- */
-function shouldRefreshPostDetails(
-  detailRefreshedAt: string | undefined,
-  now: string,
-): boolean {
-  const refreshedTime = Date.parse(detailRefreshedAt ?? "");
-  if (!Number.isFinite(refreshedTime)) {
-    return true;
-  }
-
-  return Date.parse(now) - refreshedTime >= postDetailRefreshIntervalMs;
-}
-
 /**
  * 刷新已命中记录及检查时间；明确删除时保留已有正文，不反复请求删除内容。
  *
@@ -365,17 +379,20 @@ function shouldRefreshPostDetails(
  * @param {MatchRecord[]} records 该帖子的已有命中记录。
  * @param {TopicPost} post 最新帖子详情。
  * @param {string} refreshedAt 本次刷新时间。
+ * @param {NonNullable<MatchRecord["revisit"]>} revisit 帖子累计回访进度。
  */
 async function refreshMatchedPostRecords(
   storage: Pick<PollStorage, "saveMatch">,
   records: MatchRecord[],
   post: MatchRecord["post"],
   refreshedAt: string,
+  revisit: NonNullable<MatchRecord["revisit"]>,
 ): Promise<void> {
   for (const record of records) {
     await storage.saveMatch({
       ...record,
       detailRefreshedAt: refreshedAt,
+      revisit,
       post: post.detailUnavailable === "deleted" ? record.post : post,
     });
   }

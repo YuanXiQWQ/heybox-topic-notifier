@@ -54,6 +54,8 @@ export function requireTopicListPosts(
     seen.add(p.id);
     return {
       id: p.id,
+      ...(typeof p.commentActivity === "string" && /^\d{0,10}\/\d{0,13}$/.test(p.commentActivity)
+        ? { commentActivity: p.commentActivity } : {}),
       title: p.title,
       body: p.body,
       excerpt: p.excerpt,

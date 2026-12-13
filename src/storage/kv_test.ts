@@ -157,6 +157,7 @@ Deno.test("listMatchedPostIndex deduplicates posts and keeps the newest refresh 
   });
   await storage.saveMatch({
     detailRefreshedAt: "2026-07-12T12:00:00.000Z",
+    revisit: { startedAt: 1, checks: 2 },
     id: "match-b",
     keyword: "keyword",
     location: "body",
@@ -177,7 +178,7 @@ Deno.test("listMatchedPostIndex deduplicates posts and keeps the newest refresh 
   );
 
   assertEquals(index, [
-    { detailRefreshedAt: "2026-07-12T12:00:00.000Z", postId: "post-1" },
+    { detailRefreshedAt: "2026-07-12T12:00:00.000Z", postId: "post-1", revisit: { startedAt: 1, checks: 2 } },
     { detailRefreshedAt: "2026-07-12T11:00:00.000Z", postId: "post-2" },
   ]);
   assertEquals(

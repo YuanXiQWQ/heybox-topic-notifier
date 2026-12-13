@@ -10,6 +10,18 @@ import java.util.Locale;
 
 /** 测试真实消费算法，不启动 WebView、厂商 SDK 或系统窗口。 */
 public class NotificationInboxTest {
+    /** 服务、验证和历史命中通知各自打开正确页面，拒绝任意站内外路径。 */
+    @Test public void routesOnlyKnownNotificationTargets() {
+        String admin = "/admin?verify=fc4c9bb6-4678-46cc-92d4-90db368eb30a";
+        assertEquals(admin, NotificationInbox.notificationTarget(admin));
+        assertEquals("/settings", NotificationInbox.notificationTarget("/settings"));
+        assertEquals("/", NotificationInbox.notificationTarget("/history"));
+        assertEquals("/", NotificationInbox.notificationTarget("/"));
+        assertNull(NotificationInbox.notificationTarget(null));
+        assertNull(NotificationInbox.notificationTarget("/admin"));
+        assertNull(NotificationInbox.notificationTarget("//example.com/settings"));
+        assertNull(NotificationInbox.notificationTarget(admin + "&extra=1"));
+    }
     /** 测试请求期间可修改会话或构造 JSON。 */
     private interface Action {
         /** 执行请求期间的状态变化。 @throws Exception JSON 处理失败。 */

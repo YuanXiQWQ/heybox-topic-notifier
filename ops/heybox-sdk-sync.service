@@ -1,0 +1,13 @@
+# 仅从本机已验收的正式发行同步取数服务，部署器本身由管理员安装。
+[Unit]
+Description=Synchronize Heybox SDK and verification services with production
+After=network-online.target heybox-topic-notifier.service
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/bin/bash /usr/local/lib/heybox-deploy/sync_sdk.sh
+TimeoutStartSec=10min
+TimeoutStopSec=180
+KillMode=mixed
+PrivateTmp=true

@@ -529,6 +529,8 @@ Deno.test("native back and notification navigation wait for saves, merge repeate
   };
   await bridge.navigate("/history", "alice");
   assertEquals(visited, ["back"]);
+  await bridge.navigate("/settings", "bob");
+  assertEquals(visited, ["back", "/settings"]);
   await assertRejects(
     () => bridge.navigate("https://evil.example/"),
     Error,

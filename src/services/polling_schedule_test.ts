@@ -50,6 +50,60 @@ function schedule(...rows: ReturnType<typeof row>[]) {
   return normalizeSchedule({ enabled: true, timeZone: "UTC", rows });
 }
 
+Deno.test("验证补查等待在途轮询结束，按当前账号开关和时段串行执行一次", async () => {
+  const pause = { ...row(), intervalValue: "", intervalUnit: "", postLimit: "", sort: "" };
+  const start = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  const recovered = Promise.withResolvers<void>();
+  const runs: string[] = [];
+  const accounts = ["a", "paused", "off", "b", "changed"];
+  let disabled = false;
+  const storage = {
+    listAccounts: () => Promise.resolve(accounts.map((id) => ({ id }))),
+    forUser: (userId: string) => ({
+      userId,
+      getSettings: () => Promise.resolve({
+        polling: {
+          enabled: userId !== "off" && !(disabled && userId === "changed"),
+          intervalValue: 30, intervalUnit: "day",
+          schedule: schedule(userId === "paused" ? pause : row()),
+        },
+      }),
+      getLastPollAt: () => Promise.resolve(userId === "a" ? undefined : new Date().toISOString()),
+    }),
+  } as unknown as Storage;
+  const scheduler = createPollScheduler({
+    storage,
+    poller: {
+      runOnce: async (user, settings, incident) => {
+        runs.push([user?.userId, settings?.polling.postLimit, incident].join(":"));
+        if (!incident) {
+          start.resolve();
+          await finish.promise;
+        } else if (user?.userId === "b") disabled = true;
+      },
+    },
+    monitor: {
+      begin: () => {},
+      flush: () => {
+        recovered.resolve();
+        return Promise.resolve();
+      },
+    },
+  });
+  const work = scheduler.tickUser("a");
+  await start.promise;
+  scheduler.recover("incident");
+  scheduler.recover("incident");
+  assertEquals(await scheduler.tick(), false);
+  assertEquals(runs, ["a:50:"]);
+  finish.resolve();
+  await work;
+  await recovered.promise;
+  await scheduler.stop();
+  assertEquals(runs, ["a:50:", "a:50:incident", "b:50:incident"]);
+});
+
 Deno.test("schedule coverage includes the entire final minute and excludes finite years", () => {
   assertEquals(fullyCovered(schedule(row())), true);
   assertEquals(fullyCovered(schedule(row("01-01T00:00", "12-31T23:59"))), true);

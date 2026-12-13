@@ -4754,7 +4754,7 @@ function initDropdown(editor, name) {
 }
 
 /**
- * 设置下拉面板展开状态。
+ * 同步下拉面板、可访问状态与存储，收起时递归关闭子抽屉。
  *
  * @param {HTMLElement} editor 下拉面板所属编辑器。
  * @param {string} name 下拉面板名称。
@@ -4771,6 +4771,17 @@ function setDropdownOpen(editor, name, isOpen, options = {}) {
   panel.inert = !isOpen;
   toggle.setAttribute('aria-expanded', String(isOpen));
   toggle.classList.toggle('is-open', isOpen);
+
+  if (!isOpen) {
+    editor.dispatchEvent(new Event('settings-drawer-close'));
+    for (const child of panel.querySelectorAll('.dropdown-toggle[data-action^="toggle-"]')) {
+      if (child.closest('.dropdown-panel') !== panel) continue;
+      const nested = child.closest('.dropdown-settings-row');
+      if (nested && nested !== editor) {
+        setDropdownOpen(nested, child.dataset.action.slice(7), false, {persist: true});
+      }
+    }
+  }
 
   if (options.persist) {
     storeDropdownOpen(name, isOpen);
@@ -7389,11 +7400,22 @@ function initMatchingSettings() {
   if (!section || !advanced || !mode) return;
   if (!section.querySelector('[data-profile-toggle]')) initDropdown(section, 'matchings');
   initDropdown(advanced, 'advanceds');
+  const locations = section.querySelector('[data-matching-locations]');
+  // 和服务端保持一致，至少选择一个实际发送给模型的位置。
+  locations?.addEventListener('click', (event) => {
+    if (event.target instanceof HTMLInputElement && !locations.querySelector('input:checked')) {
+      event.preventDefault();
+    }
+  });
   const examples = section.querySelector('[data-counterexample-editor]');
   if (examples) initDropdown(examples, 'counterexamples');
   const provider = initMatchingPicker(section.querySelector('[data-matching-picker="matchingProvider"]'));
   const modelRoot = section.querySelector('[data-matching-picker="matchingModel"]');
   const model = initMatchingPicker(modelRoot);
+  section.addEventListener('settings-drawer-close', () => {
+    provider.setOpen(false);
+    model.setOpen(false);
+  });
   const apiUrl = section.querySelector('[name="matchingApiUrl"]');
   const key = section.querySelector('[name="matchingApiKey"]');
   const secret = section.querySelector('[data-secret-display-input]');
@@ -7429,6 +7451,8 @@ function initMatchingSettings() {
     // noinspection JSUnresolvedReference
     if (!profiles) document.querySelector('[data-topic-editor]')?.classList.toggle('matching-without-keywords', mode.value === 'ai');
     if (!ai) {
+      setDropdownOpen(advanced, 'advanceds', false, {persist: true});
+      if (examples) setDropdownOpen(examples, 'counterexamples', false, {persist: true});
       provider.setOpen(false);
       model.setOpen(false);
       request?.abort();
