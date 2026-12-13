@@ -355,6 +355,8 @@
   "matchingReplyLimit": "Limite de respostas",
   "matchingRevisitEnabled": "Voltar a verificar publicações",
   "matchingRevisitMinutes": "Intervalo de verificação (minutos)",
+  "matchingRevisitHours": "Período de revisão (horas)",
+  "matchingRevisitLimit": "Máximo de revisões por publicação",
   "matchingThinking": "Ativar modo de raciocínio",
   "matchingThinkingHint": "Ative apenas se o fornecedor suportar thinking: disabled. Caso contrário, selecione um modelo sem raciocínio.",
   "matchingDailyLimit": "Limite diário de chamadas",

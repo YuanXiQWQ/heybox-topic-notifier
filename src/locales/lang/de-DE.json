@@ -355,6 +355,8 @@
   "matchingReplyLimit": "Antwortlimit",
   "matchingRevisitEnabled": "Beiträge erneut prüfen",
   "matchingRevisitMinutes": "Prüfintervall (Minuten)",
+  "matchingRevisitHours": "Prüfzeitraum (Stunden)",
+  "matchingRevisitLimit": "Max. Nachprüfungen pro Beitrag",
   "matchingThinking": "Denkmodus aktivieren",
   "matchingThinkingHint": "Nur aktivieren, wenn der Anbieter thinking: disabled unterstützt. Andernfalls ein Modell ohne Schlussfolgerungsmodus wählen.",
   "matchingDailyLimit": "Tägliches Aufruflimit",

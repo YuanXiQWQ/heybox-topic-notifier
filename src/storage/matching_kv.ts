@@ -155,6 +155,22 @@ export function createKvMatchingStore(
         .value ?? undefined;
     },
     /**
+     * 批量读取本账号在其它话题的判定，跳过不存在的键。
+     * @param {string[]} keys 同帖的不同话题缓存键。
+     * @return {Promise<MatchingEntry[]>} 已存在的缓存。
+     */
+    async getMany(keys) {
+      const entries: MatchingEntry[] = [];
+      const kv = await open();
+      for (let i = 0; i < keys.length; i += 10) {
+        const batch = await Promise.all(keys.slice(i, i + 10).map((key) =>
+          kv.get<MatchingEntry>([...prefix, key])
+        ));
+        for (const { value } of batch) if (value) entries.push(value);
+      }
+      return entries;
+    },
+    /**
      * 写入判定缓存并同步待处理索引。
      *
      * @param {MatchingEntry} entry 判定缓存或待处理记录。

@@ -355,6 +355,8 @@
   "matchingReplyLimit": "Limite di risposte",
   "matchingRevisitEnabled": "Ricontrolla i post",
   "matchingRevisitMinutes": "Intervallo di ricontrollo (minuti)",
+  "matchingRevisitHours": "Durata del controllo (ore)",
+  "matchingRevisitLimit": "Ricontrolli massimi per post",
   "matchingThinking": "Attiva modalità di ragionamento",
   "matchingThinkingHint": "Attiva solo se il provider supporta thinking: disabled. Altrimenti scegli un modello senza ragionamento.",
   "matchingDailyLimit": "Limite giornaliero di chiamate",

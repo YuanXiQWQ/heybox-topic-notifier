@@ -355,6 +355,8 @@
   "matchingReplyLimit": "Yanıt sınırı",
   "matchingRevisitEnabled": "Gönderileri yeniden kontrol et",
   "matchingRevisitMinutes": "Yeniden kontrol aralığı (dakika)",
+  "matchingRevisitHours": "Yeniden kontrol süresi (saat)",
+  "matchingRevisitLimit": "Gönderi başına yeniden kontrol sınırı",
   "matchingThinking": "Düşünme modunu etkinleştir",
   "matchingThinkingHint": "Yalnızca sağlayıcı thinking: disabled ayarını destekliyorsa etkinleştirin. Aksi takdirde akıl yürütmeyen bir model seçin.",
   "matchingDailyLimit": "Günlük çağrı sınırı",

@@ -299,6 +299,10 @@ Deno.test("AI 只发送勾选的位置，旧评论开关兼容回复，未选字
     commentLimit: 32, replyLimit: 1, maxInputChars: 200,
   });
   assertEquals(JSON.parse(aiPostText(post, partial)), { replies: "甲" });
+  const delta = { ...post, incremental: true, replyParents: ["主评论", "其它"] };
+  assertEquals(JSON.parse(aiPostText(delta, partial)), { replies: "甲" });
+  const both = { ...partial, includeComments: true };
+  assertEquals(JSON.parse(aiPostText(delta, both)).replyContext, ["主评论"]);
   const legacy = normalizeMatchingSettings({ includeComments: true });
   assertEquals(legacy.includeReplies, true);
   assertEquals(legacy.includeTitle, true);

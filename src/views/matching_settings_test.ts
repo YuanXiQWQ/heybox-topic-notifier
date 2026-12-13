@@ -301,6 +301,7 @@ Deno.test("每套配置独立保存匹配位置、评论上限和回访间隔", 
       { id: "b", name: "B", options: {
         includeTitle: false, includeBody: false, includeReplies: true,
         commentLimit: 38, replyLimit: 8, revisitEnabled: false, revisitMinutes: 75,
+        revisitHours: 48, revisitLimit: 9,
       } },
     ]),
   }, defaultAppSettingsFromEnv());
@@ -318,6 +319,12 @@ Deno.test("每套配置独立保存匹配位置、评论上限和回访间隔", 
   assertEquals(normalizeMatchingSettings({ commentLimit: 36 }).replyLimit, 36);
   assertEquals(normalizeMatchingSettings({ commentLimit: 36, replyLimit: 93 }).replyLimit, 60);
   assertEquals(options.revisitMinutes, 75);
+  assertEquals(options.revisitHours, 48);
+  assertEquals(options.revisitLimit, 9);
+  assertEquals(settings.matching?.revisitHours, 24);
+  assertEquals(settings.matching?.revisitLimit, 4);
+  assertEquals(normalizeMatchingSettings({ revisitHours: 999 }).revisitHours, 720);
+  assertEquals(normalizeMatchingSettings({ revisitLimit: 0 }).revisitLimit, 1);
   assertEquals(normalizeMatchingSettings({ commentLimit: 500 }).commentLimit, 60);
   assertEquals(normalizeMatchingSettings({ revisitMinutes: -1 }).revisitMinutes, 5);
 });

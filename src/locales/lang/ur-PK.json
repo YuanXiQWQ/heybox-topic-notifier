@@ -355,6 +355,8 @@
   "matchingReplyLimit": "جوابات کی حد",
   "matchingRevisitEnabled": "پوسٹس دوبارہ چیک کریں",
   "matchingRevisitMinutes": "دوبارہ جانچ کا وقفہ (منٹ)",
+  "matchingRevisitHours": "دوبارہ جانچ کی مدت (گھنٹے)",
+  "matchingRevisitLimit": "فی پوسٹ دوبارہ جانچ کی حد",
   "matchingThinking": "سوچنے کا موڈ چالو کریں",
   "matchingThinkingHint": "صرف تب چالو کریں جب فراہم کنندہ thinking: disabled کو سپورٹ کرتا ہو۔ ورنہ غیر استدلالی ماڈل منتخب کریں۔",
   "matchingDailyLimit": "روزانہ کال کی حد",

@@ -355,6 +355,8 @@
   "matchingReplyLimit": "Batas balasan",
   "matchingRevisitEnabled": "Periksa ulang postingan",
   "matchingRevisitMinutes": "Interval pemeriksaan ulang (menit)",
+  "matchingRevisitHours": "Periode pemeriksaan ulang (jam)",
+  "matchingRevisitLimit": "Batas pemeriksaan ulang per postingan",
   "matchingThinking": "Aktifkan mode berpikir",
   "matchingThinkingHint": "Aktifkan hanya jika penyedia mendukung thinking: disabled. Jika tidak, pilih model tanpa penalaran.",
   "matchingDailyLimit": "Batas panggilan harian",

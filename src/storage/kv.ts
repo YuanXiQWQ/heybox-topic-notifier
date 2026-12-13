@@ -1712,8 +1712,11 @@ function matchedPostIndexFromRecords(
     );
     const commentActivity = detailRefreshedAt === record.detailRefreshedAt
       ? record.post.commentActivity : previous?.commentActivity;
+    const revisit = detailRefreshedAt === record.detailRefreshedAt
+      ? record.revisit : previous?.revisit;
     entries.set(postId, {
       detailRefreshedAt,
+      ...(revisit ? { revisit } : {}),
       ...(commentActivity ? { commentActivity } : {}),
       postId,
     });

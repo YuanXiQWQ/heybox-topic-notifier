@@ -240,6 +240,8 @@ export function matchingSettingsFromForm(
       ? form.matchingRevisitEnabled === "on"
       : previous.revisitEnabled,
     revisitMinutes: Number(form.matchingRevisitMinutes ?? previous.revisitMinutes),
+    revisitHours: Number(form.matchingRevisitHours ?? previous.revisitHours),
+    revisitLimit: Number(form.matchingRevisitLimit ?? previous.revisitLimit),
     disableThinking: form.matchingEnableThinking !== "on",
     dailyLimit: Number(form.matchingDailyLimit ?? previous.dailyLimit),
     maxInputChars: Number(form.matchingMaxInputChars ?? previous.maxInputChars),

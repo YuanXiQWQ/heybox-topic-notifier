@@ -355,6 +355,8 @@
   "matchingReplyLimit": "답글 수 제한",
   "matchingRevisitEnabled": "게시물 재확인",
   "matchingRevisitMinutes": "재확인 간격(분)",
+  "matchingRevisitHours": "재확인 기간(시간)",
+  "matchingRevisitLimit": "게시물별 재확인 횟수 제한",
   "matchingThinking": "추론 모드 사용",
   "matchingThinkingHint": "공급자가 thinking: disabled를 지원하는 경우에만 사용하세요. 그 외에는 추론하지 않는 모델을 선택하세요.",
   "matchingDailyLimit": "일일 호출 한도",

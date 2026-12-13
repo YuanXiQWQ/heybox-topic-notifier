@@ -355,6 +355,8 @@
   "matchingReplyLimit": "評論回覆上限",
   "matchingRevisitEnabled": "啟用回訪",
   "matchingRevisitMinutes": "回訪間隔（分鐘）",
+  "matchingRevisitHours": "最長回訪時間（小時）",
+  "matchingRevisitLimit": "單篇回訪次數上限",
   "matchingThinking": "打開思考模式",
   "matchingThinkingHint": "僅在供應商支援 thinking: disabled 時開啟；其他模型請使用非推理模型。",
   "matchingDailyLimit": "每日呼叫上限",

@@ -355,6 +355,8 @@
   "matchingReplyLimit": "উত্তরের সীমা",
   "matchingRevisitEnabled": "পোস্ট পুনরায় যাচাই করুন",
   "matchingRevisitMinutes": "পুনরায় যাচাইয়ের ব্যবধান (মিনিট)",
+  "matchingRevisitHours": "পুনরায় যাচাইয়ের সময়সীমা (ঘণ্টা)",
+  "matchingRevisitLimit": "প্রতি পোস্টে পুনরায় যাচাইয়ের সীমা",
   "matchingThinking": "চিন্তন মোড চালু করুন",
   "matchingThinkingHint": "প্রদানকারী thinking: disabled সমর্থন করলেই কেবল চালু করুন। অন্যথায় নন-রিজনিং মডেল ব্যবহার করুন।",
   "matchingDailyLimit": "দৈনিক কল সীমা",

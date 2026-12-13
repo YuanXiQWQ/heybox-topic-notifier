@@ -425,6 +425,9 @@ export function createHeyboxTopicSource(
       body,
       comments: [...detail.comments, ...grouped.comments],
       commentReplies: [...detail.commentReplies, ...grouped.commentReplies],
+      ...(grouped.replyParents.length ? {
+        replyParents: [...detail.commentReplies.map(() => ""), ...grouped.replyParents],
+      } : {}),
     };
   }
 
@@ -571,13 +574,14 @@ function normalizeHeyboxDetailRecord(
  * 解析详情接口的评论分组；每组首条是主评论，其余条目作为回复。
  * 只读取当前响应已包含的评论，不将第一页或部分回复视为全部评论。
  * @param {unknown} value 顶层 comments 或原生 comment.comments。
- * @return {{comments: string[]; commentReplies: string[]}} 已返回的主评论及回复文本。
+ * @return {{comments: string[]; commentReplies: string[]; replyParents: string[]}} 主评论、回复及其所属主评论摘要。
  */
 function heyboxDetailCommentGroups(
   value: unknown,
-): { comments: string[]; commentReplies: string[] } {
+): { comments: string[]; commentReplies: string[]; replyParents: string[] } {
   const comments: string[] = [], commentReplies: string[] = [];
-  if (!Array.isArray(value)) return { comments, commentReplies };
+  const replyParents: string[] = [];
+  if (!Array.isArray(value)) return { comments, commentReplies, replyParents };
   for (const group of value) {
     const entries = asRecord(group).comment;
     if (!Array.isArray(entries)) {
@@ -585,12 +589,14 @@ function heyboxDetailCommentGroups(
       if (text) comments.push(text);
       continue;
     }
+    const parent = (textFromUnknown(entries[0]) || "").slice(0, 160);
     entries.forEach((entry, index) => {
       const text = textFromUnknown(entry);
       if (text) (index === 0 ? comments : commentReplies).push(text);
+      if (text && index > 0) replyParents.push(parent);
     });
   }
-  return { comments, commentReplies };
+  return { comments, commentReplies, replyParents };
 }
 
 /**
@@ -682,6 +688,7 @@ function mergeTopicPosts(
   return {
     ...(listPost.commentActivity ? { commentActivity: listPost.commentActivity } : {}),
     body: detailPost.body,
+    ...(detailPost.replyParents ? { replyParents: detailPost.replyParents } : {}),
     commentReplies: detailPost.commentReplies.length > 0
       ? detailPost.commentReplies
       : listPost.commentReplies,

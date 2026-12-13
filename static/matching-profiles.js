@@ -478,13 +478,16 @@ globalThis.initMatchingProfiles = function initMatchingProfiles(section, load) {
       }
     }
     const details = locations.has('body') || locations.has('comments') || locations.has('replies');
+    const revisit = details && control('revisitEnabled').checked;
     for (const [key, visible] of [
       ['commentLimit', locations.has('comments')],
       ['replyLimit', locations.has('replies')],
       ['revisitEnabled', details],
-      ['revisitMinutes', details && control('revisitEnabled').checked],
+      ['revisitMinutes', revisit],
+      ['revisitHours', revisit],
+      ['revisitLimit', revisit],
     ]) {
-      setMatchingRowVisible(control(key).closest('.matching-conditional-row'), visible, animate);
+      setMatchingRowVisible(control(key)?.closest('.matching-conditional-row'), visible, animate);
     }
   }
 

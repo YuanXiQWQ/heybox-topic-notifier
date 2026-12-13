@@ -355,6 +355,8 @@
   "matchingReplyLimit": "Reply limit",
   "matchingRevisitEnabled": "Recheck posts",
   "matchingRevisitMinutes": "Recheck interval (minutes)",
+  "matchingRevisitHours": "Recheck window (hours)",
+  "matchingRevisitLimit": "Max rechecks per post",
   "matchingThinking": "Enable thinking",
   "matchingThinkingHint": "Enable only if the provider supports thinking: disabled. Otherwise select a non-reasoning model.",
   "matchingDailyLimit": "Daily call limit",

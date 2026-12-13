@@ -66,6 +66,9 @@ function validPost(value: unknown, id: string): value is TopicPost {
     [p.title, p.body, p.excerpt, p.publishedAt].every((v) =>
       typeof v === "string"
     ) &&
+    (p.replyParents === undefined || (Array.isArray(p.replyParents) &&
+      Array.isArray(p.commentReplies) && p.replyParents.length === p.commentReplies.length &&
+      p.replyParents.every((v) => typeof v === "string" && v.length <= 160))) &&
     [p.comments, p.commentReplies].every((v) =>
       Array.isArray(v) && v.every((t) => typeof t === "string")
     );

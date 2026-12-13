@@ -72,8 +72,19 @@ Deno.test("匹配设置沿用表单样式和分配置保存，收起时清理嵌
       const revisit = page.locator("[name=matchingRevisitEnabled]");
       const interval = page.locator("[name=matchingRevisitMinutes]");
       assert(!await commentLimit.isVisible() && !await replyLimit.isVisible());
+      const hours = page.locator("[name=matchingRevisitHours]");
+      const checks = page.locator("[name=matchingRevisitLimit]");
+      assertEquals(await page.locator("[name^=matchingRevisit]").count(), 4);
+      assertEquals(await page.locator("[name=matchingDailyLimit]").count(), 1);
+      assertEquals(await hours.inputValue(), "24");
+      assertEquals(await checks.inputValue(), "4");
+      await hours.fill("12");
+      await checks.fill("6");
       await revisit.uncheck();
       await interval.waitFor({ state: "hidden" });
+      for (const input of [hours, checks]) {
+        await input.waitFor({ state: "hidden" });
+      }
       await page.locator("[name=matchingIncludeBody]").uncheck();
       await revisit.waitFor({ state: "hidden" });
       await page.locator("[name=matchingIncludeComments]").check();
@@ -94,6 +105,10 @@ Deno.test("匹配设置沿用表单样式和分配置保存，收起时清理嵌
       assertEquals(profiles[0].options.replyLimit, 12);
       assertEquals(profiles[0].options.revisitEnabled, true);
       assertEquals(profiles[0].options.revisitMinutes, 90);
+      assertEquals(profiles[0].options.revisitHours, 12);
+      assertEquals(profiles[0].options.revisitLimit, 6);
+      assertEquals(profiles[1].options.revisitLimit, 4);
+      assertEquals(profiles[1].options.revisitHours, 24);
       assertEquals(profiles[0].options.includeReplies, true);
       assertEquals(profiles[0].options.includeTitle, false);
       assertEquals(profiles[1].options.commentLimit, 9);
@@ -148,6 +163,10 @@ Deno.test("匹配设置沿用表单样式和分配置保存，收起时清理嵌
       await commentLimit.waitFor({ state: "visible" });
       await page.locator("[name=matchingMode]").selectOption("rules");
       await replyLimit.waitFor({ state: "visible" });
+      assert(await checks.isVisible() && await hours.isVisible());
+      await page.locator("[name=matchingMode]").selectOption("hybrid");
+      assertEquals(await checks.inputValue(), "6");
+      assertEquals(await hours.inputValue(), "12");
       assertEquals(errors, []);
       await page.close();
     }

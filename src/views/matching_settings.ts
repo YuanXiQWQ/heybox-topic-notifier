@@ -283,6 +283,21 @@ export function renderMatchingSection(
       "timer",
     ) +
     row(
+      m.matchingRevisitHours,
+      `<input type="number" name="matchingRevisitHours" aria-label="${
+        e(m.matchingRevisitHours)
+      }" min="1" max="720" step="1" value="${s.revisitHours}">`,
+      scope.revisit ? "" : "hidden",
+      "timer",
+    ) +
+    row(
+      m.matchingRevisitLimit,
+      `<input type="number" name="matchingRevisitLimit" aria-label="${
+        e(m.matchingRevisitLimit)
+      }" min="1" max="100" step="1" value="${s.revisitLimit}">`,
+      scope.revisit ? "" : "hidden",
+    ) +
+    row(
       m.matchingThinking,
       `<label class="switch-control"><input type="checkbox" name="matchingEnableThinking" aria-label="${
         e(m.matchingThinking)

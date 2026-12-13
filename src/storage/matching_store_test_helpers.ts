@@ -38,6 +38,9 @@ export async function verifyMatchingStore(
   };
   await store.put(base);
   assertEquals(await other.get("keep"), undefined);
+  assertEquals(await store.getMany(["keep", "absent"]), [base]);
+  assertEquals(await other.getMany(["keep"]), []);
+  assertEquals(await store.getMany([]), []);
   await store.put({ ...base, key: "expired", expiresAt: now - 1 });
   const queued = {
     id: "post",

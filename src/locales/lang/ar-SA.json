@@ -355,6 +355,8 @@
   "matchingReplyLimit": "حد الردود",
   "matchingRevisitEnabled": "إعادة التحقق من المنشورات",
   "matchingRevisitMinutes": "فترة إعادة التحقق (بالدقائق)",
+  "matchingRevisitHours": "مدة إعادة التحقق (بالساعات)",
+  "matchingRevisitLimit": "حد مرات إعادة التحقق لكل منشور",
   "matchingThinking": "تفعيل وضع التفكير",
   "matchingThinkingHint": "فعّل هذا فقط إذا كان المزود يدعم thinking: disabled. وإلا فاختر نموذجًا غير استدلالي.",
   "matchingDailyLimit": "الحد اليومي للاستدعاءات",

@@ -118,6 +118,10 @@ export type TopicPost = {
   /** 本机请求预算要求的最早重试时间；排队不代表上游故障。 */
   detailDeferredUntil?: number;
   body: string;
+  /** 与回复对应的主评论摘要，只用作增量分类的上下文。 */
+  replyParents?: string[];
+  /** 只在送入分类器的临时副本中标记增量内容。 */
+  incremental?: boolean;
   commentReplies: string[];
   comments: string[];
   excerpt: string;
@@ -147,6 +151,9 @@ export type MatchResult = {
   location: MatchResultLocation;
 };
 
+/** 帖子在匹配配置下的累计回访用量。 */
+export type RevisitState = { startedAt: number; checks: number };
+
 /**
  * 关键词或 AI 命中记录。
  */
@@ -154,6 +161,8 @@ export type MatchRecord = MatchResult & {
   completedAt?: string;
   /** 帖子详情最近一次刷新时间；用于限制已命中帖子重抓详情的频率。 */
   detailRefreshedAt?: string;
+  /** 从首次判断起累计的详情回访，不随命中或日期切换重置。 */
+  revisit?: RevisitState;
   id: string;
   matchedAt: string;
   notifiedAt?: string;

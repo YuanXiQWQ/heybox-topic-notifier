@@ -135,8 +135,8 @@ Deno.test("deleted details preserve saved match contents and do not refresh each
       id: "old-match",
       keyword: "帮助",
       location: "title" as const,
-      matchedAt: "2026-01-01T00:00:00Z",
-      detailRefreshedAt: "2026-01-01T00:00:00Z",
+      matchedAt: new Date(Date.now() - 8 * 3600000).toISOString(),
+      detailRefreshedAt: new Date(Date.now() - 7 * 3600000).toISOString(),
       post: { ...post(), body: "已保存的完整正文", detailsComplete: true },
     };
     await f.storage.saveMatch(saved);
@@ -214,8 +214,8 @@ Deno.test("deferred refresh retains the complete record and retries without rese
       id: "old-match",
       keyword: "帮助",
       location: "title" as const,
-      matchedAt: "2026-01-01T00:00:00Z",
-      detailRefreshedAt: "2026-01-01T00:00:00Z",
+      matchedAt: new Date(Date.now() - 8 * 3600000).toISOString(),
+      detailRefreshedAt: new Date(Date.now() - 7 * 3600000).toISOString(),
       post: { ...post(), body: "完整正文", detailsComplete: true },
     };
     await f.storage.saveMatch(saved);
@@ -314,8 +314,15 @@ async function fixture(
     getPostDetails: (value) =>
       Promise.resolve({ ...value, detailsComplete: true }),
   };
+  const inputs: TopicPost[] = [];
   const ai = {
-    classify: () => {
+    /**
+     * 记录实际进入模型的帖子副本。
+     * @param {TopicPost} input 本次候选内容。
+     * @return {Promise<AiDecision>} 模拟的分类结果。
+     */
+    classify: (input: TopicPost) => {
+      inputs.push(structuredClone(input));
       calls++;
       return Promise.resolve(decision);
     },
@@ -362,6 +369,7 @@ async function fixture(
     storage,
     source,
     ai,
+    inputs,
     run,
     /**
      * 读取模拟模型的累计调用次数。
@@ -808,7 +816,7 @@ Deno.test("daily limit reserves attempts and keeps posts queued after they leave
   }
 });
 
-Deno.test("failed calls never become negative results and keep trying AI beyond three attempts", async () => {
+Deno.test("同一帖子接口失败退避后重试，达到三次后暂停配置，替换凭据可重新尝试", async () => {
   const f = await fixture();
   try {
     f.decide({
@@ -819,24 +827,24 @@ Deno.test("failed calls never become negative results and keep trying AI beyond 
     });
     await f.run();
     await f.run();
-    assertEquals(f.calls(), 2);
+    assertEquals(f.calls(), 1);
     f.advance(600000);
     await f.run();
     f.advance(1200000);
     await f.run();
     f.advance(3600000);
     await f.run();
-    assertEquals(f.calls(), 5);
+    assertEquals(f.calls(), 4);
     const state = await f.store.runtime();
-    assertEquals(state?.unknownUsage, 5);
-    assertEquals(state?.failures, 5);
+    assertEquals(state?.unknownUsage, 4);
+    assertEquals(state?.failures, 4);
     assertEquals(
       (await f.store.get(await matchingHash(["topic", "p1"])))?.result,
       undefined,
     );
     f.app.matching!.apiKey = "replacement";
     await f.run();
-    assertEquals(f.calls(), 6);
+    assertEquals(f.calls(), 5);
   } finally {
     f.close();
   }
@@ -1297,7 +1305,7 @@ Deno.test("queued AI snapshots keep original fingerprints while continuing AI at
   }
 });
 
-Deno.test("AI errors fall back per post without a circuit, preserve mode, and resume AI decisions", async () => {
+Deno.test("AI errors fall back per post, preserve mode, and resume after backoff", async () => {
   for (const mode of ["ai", "hybrid"] as const) {
     const notices: string[] = [];
     const f = await fixture((id) => {
@@ -1344,6 +1352,7 @@ Deno.test("AI errors fall back per post without a circuit, preserve mode, and re
         outputTokens: 1,
         usageKnown: true,
       });
+      f.advance(300000);
       assertEquals(await f.run([post("p1", "求助"), post("p2", "求助")]), [
         undefined,
         undefined,
@@ -1375,7 +1384,7 @@ Deno.test("AI outage notices survive new sessions, reset daily and reset after a
   try {
     f.decide(failure);
     for (let i = 0; i < 4; i++) await f.run();
-    assertEquals(f.calls(), 4);
+    assertEquals(f.calls(), 1);
     assertEquals(notices.length, 1);
     assertEquals((await f.store.runtime())?.aiFailure?.notified, true);
     f.advance(matchingDayMs);
@@ -1383,6 +1392,7 @@ Deno.test("AI outage notices survive new sessions, reset daily and reset after a
     await f.run();
     assertEquals(notices.length, 2);
     assert(notices[0] !== notices[1]);
+    f.advance(600000);
     f.decide({
       decision: "no_match",
       inputTokens: 1,
@@ -1436,7 +1446,7 @@ Deno.test("valid insufficient decisions neither report service faults nor fall b
     assertEquals(cached.insufficient, true);
     assertEquals(cached.result, undefined);
     assertEquals(await f.store.pending("topic", f.now()), []);
-    f.advance(matchingDayMs);
+    f.advance(20 * 3600000);
     await f.run([sample]);
     assertEquals(f.calls(), 3);
     assertEquals(notices, []);
@@ -1469,6 +1479,7 @@ Deno.test("a valid insufficient response clears service outage state and actual 
       outputTokens: 2,
       usageKnown: true,
     });
+    f.advance(300000);
     await f.run();
     assertEquals((await f.store.runtime())?.aiFailure, undefined);
     assertEquals((await f.store.runtime())?.lastError, undefined);
@@ -1582,6 +1593,9 @@ Deno.test("poller merges failure notices into fallback matches without sending a
       usageKnown: true,
     });
     posts = [post("p2", "没有关键词")];
+    const retry = (await f.store.get(await matchingHash(["topic", "p2"])))!;
+    assert(retry.retryAt > Date.now());
+    await f.store.put({ ...retry, retryAt: 0 });
     await poller.runOnce();
     assertEquals(batches.length, 2);
     assertEquals(batches[1][0].kind, "ai");
@@ -1708,6 +1722,8 @@ Deno.test("poller only sends standalone failure reminders when no fallback match
     assertEquals([alerts, batches], [1, 0]);
     const runtime = (await f.store.runtime())!;
     await f.store.saveRuntime({ ...runtime, day: "2000-01-01" });
+    const retry = (await f.store.get(await matchingHash(["topic", "miss"])))!;
+    await f.store.put({ ...retry, retryAt: 0 });
     await poller.runOnce();
     assertEquals([alerts, batches], [2, 0]);
     assertEquals(await f.storage.listMatchesForPost("miss"), []);
@@ -2093,5 +2109,218 @@ Deno.test("主评论仅看一条时仍可排队继续获取第二页回复", asy
     assertEquals(pages, [1, 2, 2]);
   } finally {
     f.close();
+  }
+});
+
+Deno.test("增量回访忽略评论换序和重复，新增回复只携带所属主评论", async () => {
+  const f = await fixture();
+  try {
+    Object.assign(f.app.matching!, {
+      includeComments: true, includeReplies: true, revisitMinutes: 5, revisitLimit: 8,
+    });
+    let comments = ["甲", "乙"];
+    let commentReplies = ["原回复"];
+    f.source.getPostDetails = (p) => Promise.resolve({
+      ...p, detailsComplete: true, comments, commentReplies, replyParents: commentReplies.map(() => "乙"),
+    });
+    await f.run();
+    comments = ["乙", "甲", "甲"];
+    f.advance(300000);
+    await f.run();
+    assertEquals(f.calls(), 1);
+    comments = ["丙", "乙"];
+    f.advance(300000);
+    await f.run();
+    assertEquals(f.inputs[1].comments, ["丙"]);
+    assertEquals(f.inputs[1].title, "");
+    assertEquals(f.inputs[1].body, "");
+    assertEquals(f.inputs[1].commentReplies, []);
+    comments = ["丙", "甲", "乙"];
+    commentReplies = ["原回复", "新增"];
+    f.advance(300000);
+    await f.run();
+    assertEquals(f.inputs[2].commentReplies, ["新增"]);
+    assertEquals(f.inputs[2].comments, []);
+    assertEquals(f.inputs[2].replyParents, ["乙"]);
+    assertEquals((await f.store.runtime())?.calls, 3);
+    assertEquals((await f.store.get(await matchingHash(["topic", "p1"])))?.revisit?.checks, 3);
+  } finally {
+    f.close();
+  }
+});
+
+Deno.test("混合回访只预筛变化的字段，旧标题不能让无关新评论触发模型", async () => {
+  const f = await fixture();
+  try {
+    Object.assign(f.app.matching!, { mode: "hybrid", includeComments: true, revisitMinutes: 5 });
+    f.app.commonKeywordRules = [{ keyword: "求助", locations: ["title", "comments"], useRegex: true }];
+    const item = { ...post(), title: "求助记录" };
+    let comments: string[] = [];
+    f.source.getPostDetails = p => Promise.resolve({ ...p, comments, detailsComplete: true });
+    await f.run([item]);
+    comments = ["谢谢"];
+    f.advance(300000);
+    await f.run([item]);
+    assertEquals(f.calls(), 1);
+    comments = ["谢谢", "我来求助"];
+    f.advance(300000);
+    await f.run([item]);
+    assertEquals(f.calls(), 2);
+    assertEquals(f.inputs[1].comments, ["我来求助"]);
+    assertEquals(f.inputs[1].title, "");
+  } finally {
+    f.close();
+  }
+});
+
+Deno.test("回访与新帖共用每日总额度，跨天先处理排队的新帖，单帖上限不重置", async () => {
+  const f = await fixture();
+  try {
+    Object.assign(f.app.matching!, {
+      revisitHours: 72, revisitLimit: 2,
+      dailyLimit: 4, includeComments: true, revisitMinutes: 5,
+    });
+    let text = "甲";
+    f.source.getPostDetails = p => Promise.resolve({ ...p, comments: [text], detailsComplete: true });
+    const items = [post("a"), post("b")];
+    await f.run(items);
+    f.advance(300000);
+    text = "乙";
+    await f.run([...items, post("c")]);
+    assertEquals(f.inputs.map(p => p.id), ["a", "b", "a", "b"]);
+    assertEquals((await f.store.runtime())?.calls, 4);
+    assertEquals((await f.store.runtime())?.pendingCount, 1);
+    f.advance(matchingDayMs);
+    text = "丙";
+    await f.run(items);
+    assertEquals(f.calls(), 7);
+    assertEquals((await f.store.runtime())?.pendingCount, 0);
+    f.advance(matchingDayMs);
+    text = "丁";
+    await f.run(items);
+    assertEquals(f.inputs.map(p => p.id), ["a", "b", "a", "b", "c", "a", "b"]);
+  } finally {
+    f.close();
+  }
+});
+
+Deno.test("回访期限和次数同时约束评论触发、列表变化和普通定时复查", async () => {
+  for (const limits of [{ revisitHours: 1 }, { revisitLimit: 1 }]) {
+    const f = await fixture();
+    try {
+      Object.assign(f.app.matching!, { ...limits, includeComments: true, revisitMinutes: 60 });
+      const item = { ...post(), commentActivity: "1/" };
+      let reads = 0;
+      f.source.getPostDetails = p => Promise.resolve({
+        ...p, comments: [String(++reads)], detailsComplete: true,
+      });
+      await f.run([item]);
+      f.advance(120000);
+      item.commentActivity = "2/";
+      await f.run([item]);
+      f.advance(3600000);
+      await f.run([{ ...item, title: "编辑了", commentActivity: "3/" }]);
+      assertEquals(reads, 2);
+      assertEquals(f.calls(), 2);
+    } finally {
+      f.close();
+    }
+  }
+});
+
+Deno.test("连续三次接口故障后暂停本配置，新帖排队，冷却后成功解除暂停", async () => {
+  const f = await fixture();
+  try {
+    f.decide({ error: "AI HTTP 503", inputTokens: 0, outputTokens: 0, usageKnown: false });
+    const items = ["a", "b", "c", "d"].map(id => post(id));
+    await f.run(items);
+    assertEquals(f.calls(), 3);
+    f.advance(14 * 60000);
+    await f.run(items);
+    assertEquals(f.calls(), 3);
+    f.advance(60000);
+    f.decide({ decision: "no_match", inputTokens: 1, outputTokens: 1, usageKnown: true });
+    await f.run(items);
+    assertEquals(f.calls(), 7);
+    assertEquals((await f.store.runtime())?.pendingCount, 0);
+  } finally {
+    f.close();
+  }
+});
+
+Deno.test("一套配置的多个话题共享单帖回访次数，失败后达到上限即停止重试", async () => {
+  const f = await fixture();
+  try {
+    Object.assign(f.app.matching!, { revisitLimit: 1, revisitMinutes: 5 });
+    f.app.topics.push({ ...f.app.topics[0], id: "other" });
+    await f.run();
+    f.app.topics.reverse();
+    await f.run();
+    f.advance(300000);
+    f.source.getPostDetails = p => Promise.resolve({ ...p, body: "新增内容", detailsComplete: true });
+    f.decide({ error: "AI HTTP 503", inputTokens: 0, outputTokens: 0, usageKnown: false });
+    await f.run();
+    f.advance(600000);
+    await f.run();
+    f.app.topics.reverse();
+    await f.run();
+    assertEquals(f.calls(), 3);
+    assertEquals((await f.store.runtime())?.calls, 3);
+    assertEquals((await f.store.runtime())?.pendingCount, 0);
+  } finally {
+    f.close();
+  }
+});
+
+Deno.test("同配置跨话题的新增正文仅发送一次，关闭回访仍可首判新帖", async () => {
+  const f = await fixture();
+  try {
+    Object.assign(f.app.matching!, { revisitMinutes: 5 });
+    f.app.topics.push({ ...f.app.topics[0], id: "other" });
+    await f.run();
+    f.app.topics.reverse();
+    await f.run();
+    f.advance(300000);
+    let body = "新增";
+    f.source.getPostDetails = p => Promise.resolve({ ...p, body, detailsComplete: true });
+    await f.run();
+    f.app.topics.reverse();
+    await f.run();
+    assertEquals(f.calls(), 3);
+    f.advance(300000);
+    body = "再修改";
+    f.app.matching!.revisitEnabled = false;
+    await f.run([post(), post("new")]);
+    assertEquals(f.inputs.map(p => p.id), ["p1", "p1", "p1", "new"]);
+    assertEquals((await f.store.runtime())?.calls, 4);
+  } finally {
+    f.close();
+  }
+});
+
+Deno.test("回访重试每次都消耗单帖次数，等待退避期间不扣次数，初次判断单独计费", async () => {
+  for (const failure of [{ error: "AI HTTP 503" }, { decision: "insufficient" as const }]) {
+    const f = await fixture();
+    try {
+      Object.assign(f.app.matching!, { revisitLimit: 2, revisitMinutes: 5 });
+      await f.run();
+      f.advance(300000);
+      f.source.getPostDetails = p => Promise.resolve({ ...p, body: "修改", detailsComplete: true });
+      f.decide({ ...failure, inputTokens: 0, outputTokens: 0, usageKnown: false });
+      await f.run();
+      await f.run();
+      const key = await matchingHash(["topic", "p1"]);
+      assertEquals((await f.store.get(key))?.revisit?.checks, 1);
+      f.advance(300000);
+      await f.run();
+      f.advance(600000);
+      await f.run();
+      assertEquals((await f.store.get(key))?.revisit?.checks, 2);
+      assertEquals(f.calls(), 3);
+      assertEquals((await f.store.runtime())?.calls, 3);
+      assertEquals((await f.store.runtime())?.pendingCount, 0);
+    } finally {
+      f.close();
+    }
   }
 });

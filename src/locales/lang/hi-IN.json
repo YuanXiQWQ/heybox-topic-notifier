@@ -355,6 +355,8 @@
   "matchingReplyLimit": "उत्तरों की सीमा",
   "matchingRevisitEnabled": "पोस्ट की दोबारा जाँच करें",
   "matchingRevisitMinutes": "दोबारा जाँच का अंतराल (मिनट)",
+  "matchingRevisitHours": "दोबारा जाँच की अवधि (घंटे)",
+  "matchingRevisitLimit": "प्रति पोस्ट दोबारा जाँच की सीमा",
   "matchingThinking": "विचार मोड चालू करें",
   "matchingThinkingHint": "केवल तब चालू करें जब प्रदाता thinking: disabled का समर्थन करता हो। अन्यथा गैर-रीज़निंग मॉडल चुनें।",
   "matchingDailyLimit": "दैनिक कॉल सीमा",

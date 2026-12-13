@@ -75,6 +75,7 @@ export function limitComments(post: TopicPost, limits: Limits): TopicPost {
     ...post,
     comments: post.comments.slice(0, limits.commentLimit),
     commentReplies: post.commentReplies.slice(0, limits.replyLimit),
+    ...(post.replyParents ? { replyParents: post.replyParents.slice(0, limits.replyLimit) } : {}),
   };
 }
 
@@ -134,7 +135,7 @@ export async function readMatchDetails(
       // 长轮询可能晚于两分钟缓存，避免每轮从头读取而耗尽同一个预算。
       if (
         entry && next.detailDeferredUntil && entry.pendingPost &&
-        new TextEncoder().encode(JSON.stringify([entry.pendingPost, result]))
+        new TextEncoder().encode(JSON.stringify([entry.pendingPost, entry.seenContent, result]))
             .length < 48000
       ) {
         entry.commentProgress = {
@@ -163,6 +164,12 @@ export async function readMatchDetails(
       ...result,
       comments: result.comments.concat(next.comments),
       commentReplies: result.commentReplies.concat(next.commentReplies),
+      ...(result.replyParents || next.replyParents ? {
+        replyParents: [
+          ...(result.replyParents ?? result.commentReplies.map(() => "")),
+          ...(next.replyParents ?? next.commentReplies.map(() => "")),
+        ],
+      } : {}),
     }, limits);
     last = next;
   }

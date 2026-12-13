@@ -10,6 +10,7 @@ import type { createMatcher } from "./matcher.ts";
 import type { createNotifier } from "./notifier.ts";
 import { limitComments, matchScope, readMatchDetails, revisitDue } from "./match_details.ts";
 import type { TopicSource } from "./topic_source.ts";
+import { canRevisit } from "./matching_revisit.ts";
 import { startMatchingRun } from "./matching_engine.ts";
 import { matchingForProfile } from "./matching_profiles.ts";
 import { createAiMatcher } from "./ai_matcher.ts";
@@ -204,16 +205,33 @@ export function createPoller(
                   scope.comments ? post.commentActivity : undefined,
                 ))
               ) {
+                // 已命中只刷新详情，不再调用 AI。索引能确定停止时不再读取整条历史。
+                if (matchedPost.detailRefreshedAt && matchedPost.revisit &&
+                  !canRevisit(matchedPost.revisit, profile, Date.parse(runAt))) continue;
+                const records = await runStorage.listMatchesForPost(post.id);
+                if (!records.length) continue;
+                const visit = matchedPost.revisit ?? records[0].revisit ?? {
+                  startedAt: Date.parse(records[0].matchedAt) || Date.parse(runAt),
+                  checks: 0,
+                };
+                // 缺少索引进度时按命中时间判断，首次补全失败仍允许重试。
+                if (matchedPost.detailRefreshedAt && !matchedPost.revisit && !canRevisit(
+                  visit, profile, Date.parse(runAt),
+                )) continue;
                 const refreshedPost = await readMatchDetails(source, post, scope);
                 if (
                   refreshedPost.detailsComplete === false &&
                   refreshedPost.detailUnavailable !== "deleted"
                 ) continue;
+                matchedPost.revisit = {
+                  ...visit, checks: visit.checks + Number(Boolean(matchedPost.detailRefreshedAt)),
+                };
                 await refreshMatchedPostRecords(
                   runStorage,
-                  await runStorage.listMatchesForPost(post.id),
+                  records,
                   refreshedPost,
                   runAt,
+                  matchedPost.revisit,
                 );
                 matchedPost.detailRefreshedAt = runAt;
                 matchedPost.commentActivity = post.commentActivity;
@@ -247,6 +265,7 @@ export function createPoller(
               ...match,
               kind: result.kind ?? "keyword",
               matchedAt: runAt,
+              revisit: cached?.matchedRevisit(post.id) ?? { startedAt: Date.parse(runAt), checks: 0 },
               post: detailedPost,
             };
 
@@ -255,6 +274,7 @@ export function createPoller(
             matchedPostIds.add(record.post.id);
             matchedPostIndex.set(record.post.id, {
               detailRefreshedAt: record.detailRefreshedAt,
+              revisit: record.revisit,
               commentActivity: post.commentActivity,
               postId: record.post.id,
             });
@@ -359,17 +379,20 @@ async function notifyMatchedRecords(
  * @param {MatchRecord[]} records 该帖子的已有命中记录。
  * @param {TopicPost} post 最新帖子详情。
  * @param {string} refreshedAt 本次刷新时间。
+ * @param {NonNullable<MatchRecord["revisit"]>} revisit 帖子累计回访进度。
  */
 async function refreshMatchedPostRecords(
   storage: Pick<PollStorage, "saveMatch">,
   records: MatchRecord[],
   post: MatchRecord["post"],
   refreshedAt: string,
+  revisit: NonNullable<MatchRecord["revisit"]>,
 ): Promise<void> {
   for (const record of records) {
     await storage.saveMatch({
       ...record,
       detailRefreshedAt: refreshedAt,
+      revisit,
       post: post.detailUnavailable === "deleted" ? record.post : post,
     });
   }

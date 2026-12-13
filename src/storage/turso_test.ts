@@ -229,6 +229,7 @@ Deno.test("Turso lists a deduplicated matched post index and its records", async
     });
     await storage.saveMatch({
       detailRefreshedAt: "2026-09-01T05:00:00.000Z",
+      revisit: { startedAt: 1, checks: 2 },
       id: "match-b",
       keyword: "keyword",
       location: "body",
@@ -249,7 +250,7 @@ Deno.test("Turso lists a deduplicated matched post index and its records", async
     );
 
     assertEquals(index, [
-      { detailRefreshedAt: "2026-09-01T05:00:00.000Z", postId: "post-1" },
+      { detailRefreshedAt: "2026-09-01T05:00:00.000Z", postId: "post-1", revisit: { startedAt: 1, checks: 2 } },
       { detailRefreshedAt: "2026-09-01T04:00:00.000Z", postId: "post-2" },
     ]);
     assertEquals(

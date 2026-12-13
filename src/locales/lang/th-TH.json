@@ -355,6 +355,8 @@
   "matchingReplyLimit": "จำนวนการตอบกลับสูงสุด",
   "matchingRevisitEnabled": "ตรวจสอบโพสต์อีกครั้ง",
   "matchingRevisitMinutes": "ช่วงเวลาตรวจสอบซ้ำ (นาที)",
+  "matchingRevisitHours": "ระยะเวลาตรวจสอบซ้ำ (ชั่วโมง)",
+  "matchingRevisitLimit": "จำนวนครั้งสูงสุดที่ตรวจซ้ำต่อโพสต์",
   "matchingThinking": "เปิดโหมดการคิด",
   "matchingThinkingHint": "เปิดใช้เฉพาะเมื่อผู้ให้บริการรองรับ thinking: disabled มิฉะนั้นให้เลือกโมเดลที่ไม่มีการใช้เหตุผล",
   "matchingDailyLimit": "จำนวนการเรียกใช้สูงสุดต่อวัน",

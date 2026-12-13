@@ -1,5 +1,5 @@
 /** @file 定义用户隔离的轻量判定缓存、待处理队列、统计与租约契约。 */
-import type { MatchResult, TopicPost } from "../models.ts";
+import type { MatchResult, RevisitState, TopicPost } from "../models.ts";
 
 /** 成功判定不保存正文；只有尚待处理的条目暂存有长度上限的帖子。 */
 export type MatchingEntry = {
@@ -9,6 +9,16 @@ export type MatchingEntry = {
   fingerprint: string;
   config: string;
   lastSeenAt: number;
+  /** 同一配置的帖子回访进度，包含排队等待的判断。 */
+  revisit?: RevisitState;
+  /** 多话题共有帖子只汇总同一配置下的回访次数。 */
+  revisitProfile?: string;
+  /** 已经开始但因取数或模型暂不可用而未完成的回访。 */
+  revisiting?: boolean;
+  /** 已检查的字段与评论指纹，按最近观察顺序限量保留。 */
+  seenContent?: string[];
+  /** 同帖连续接口故障次数，不与模型的信息不足混用。 */
+  aiErrors?: number;
   expiresAt: number;
   evaluatedAt?: number;
   detailCheckedAt?: number;
@@ -64,6 +74,8 @@ export type ProfileUsage = {
 export type MatchingRuntime = {
   day: string;
   profileUsage?: Record<string, ProfileUsage>;
+  /** 按配置隔离的连续故障与暂停时间，不保存接口密钥。 */
+  aiPauses?: Record<string, { identity: string; errors: number; until: number }>;
   calls: number;
   hits: number;
   failures: number;
@@ -78,7 +90,7 @@ export type MatchingRuntime = {
   cachePolicy?: string;
   lastError?: string;
   /** 连续 AI 失败的通知状态，跨轮询保留，成功判定或 UTC 日期变化后清除。 */
-  aiFailure?: { id: string; notified: boolean };
+  aiFailure?: { id: string; notified: boolean; retryNotice?: boolean };
   /** 持续详情故障的独立通知状态，不混同 AI 接口故障，跨 UTC 日期保留。 */
   sourceFailure?: { id: string; notified: boolean; startedAt: number };
   topics: Record<string, TopicActivity>;
@@ -141,6 +153,12 @@ export type MatchingStore = {
    * @return {Promise<MatchingEntry | undefined>} 缓存条目。
    */
   get(key: string): Promise<MatchingEntry | undefined>;
+  /**
+   * 批量读取本账号在其它话题的判定，跳过不存在的键。
+   * @param {string[]} keys 同帖的不同话题缓存键。
+   * @return {Promise<MatchingEntry[]>} 已存在的缓存。
+   */
+  getMany(keys: string[]): Promise<MatchingEntry[]>;
   /**
    * 写入判定缓存并同步待处理索引。
    *

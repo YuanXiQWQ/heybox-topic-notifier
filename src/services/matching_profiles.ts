@@ -46,6 +46,8 @@ export function matchingForProfile(
     ...(profile?.options ? {
       replyLimit: profile.options.replyLimit ?? profile.options.commentLimit,
       revisitEnabled: profile.options.revisitEnabled ?? true,
+      revisitHours: profile.options.revisitHours,
+      revisitLimit: profile.options.revisitLimit,
     } : {}),
     counterexamples: profile
       ? profile.options?.counterexamples

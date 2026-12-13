@@ -355,6 +355,8 @@
   "matchingReplyLimit": "Лимит ответов",
   "matchingRevisitEnabled": "Повторно проверять публикации",
   "matchingRevisitMinutes": "Интервал повторной проверки (минуты)",
+  "matchingRevisitHours": "Период повторных проверок (часы)",
+  "matchingRevisitLimit": "Лимит проверок публикации",
   "matchingThinking": "Включить режим рассуждения",
   "matchingThinkingHint": "Включайте только при поддержке провайдером thinking: disabled. В противном случае используйте модель без рассуждения.",
   "matchingDailyLimit": "Дневной лимит запросов",

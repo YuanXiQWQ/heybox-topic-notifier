@@ -443,6 +443,7 @@ Deno.test("flat detail comment groups preserve root comments and replies outside
   assertEquals(result.detailsComplete, true);
   assertEquals(result.comments, ["第一条主评论", "第二条主评论"]);
   assertEquals(result.commentReplies, ["第一条回复", "第二条回复"]);
+  assertEquals(result.replyParents, ["第一条主评论", "第二条主评论"]);
 });
 
 Deno.test("nested native details validate the body identity and retain their comment groups", async () => {

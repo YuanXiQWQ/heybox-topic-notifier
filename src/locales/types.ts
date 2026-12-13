@@ -207,6 +207,8 @@ export type Messages = {
   matchingReplyLimit: string;
   matchingRevisitEnabled: string;
   matchingRevisitMinutes: string;
+  matchingRevisitHours: string;
+  matchingRevisitLimit: string;
   matchingThinking: string;
   matchingThinkingHint: string;
   matchingDailyLimit: string;

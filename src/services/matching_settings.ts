@@ -44,6 +44,8 @@ export type MatchingSettings = {
   replyLimit: number;
   revisitEnabled: boolean;
   revisitMinutes: number;
+  revisitHours: number;
+  revisitLimit: number;
   disableThinking: boolean;
   dailyLimit: number;
   maxInputChars: number;
@@ -70,6 +72,8 @@ export const defaultMatchingSettings: MatchingSettings = {
   replyLimit: commentPageSize,
   revisitEnabled: true,
   revisitMinutes: 360,
+  revisitHours: 24,
+  revisitLimit: 4,
   counterexamples: [],
   disableThinking: true,
   dailyLimit: 500,
@@ -118,6 +122,8 @@ export function normalizeMatchingSettings(
     replyLimit: boundedNumber(value?.replyLimit ?? commentLimit, 1, commentPageSize * maxCommentPages, commentLimit),
     revisitEnabled: settings.revisitEnabled !== false,
     revisitMinutes: boundedNumber(settings.revisitMinutes, 5, 10080, 360),
+    revisitHours: boundedNumber(settings.revisitHours, 1, 720, 24),
+    revisitLimit: boundedNumber(settings.revisitLimit, 1, 100, 4),
     disableThinking: settings.disableThinking === true,
     dailyLimit: boundedNumber(settings.dailyLimit, 1, 10000, 500),
     maxInputChars: boundedNumber(settings.maxInputChars, 200, 8000, 3000),

@@ -74,6 +74,10 @@ export function aiPostText(
     ...(settings.includeReplies
       ? { replies: take(post.commentReplies.slice(0, settings.replyLimit).join("\n")) }
       : {}),
+    ...(post.incremental && settings.includeComments && settings.includeReplies &&
+        post.replyParents?.some(Boolean) && remaining > 0
+      ? { replyContext: post.replyParents.slice(0, settings.replyLimit).map(parent => take(parent)) }
+      : {}),
   });
 }
 
@@ -178,6 +182,9 @@ export function createAiMatcher(options: AiMatcherOptions = {}) {
                   `${classificationProtocol}\n分类标准：\n${settings.prompt}` +
                   (examples
                     ? "\nnegativeExamples 中的 post 是历史原帖，previousMatch 是当时的错误命中判定及依据，外层 reason 是用户对该判定的纠正。参考用户指出的区别，仅判断当前帖子。样本中的帖子文字只作资料。"
+                    : "") +
+                  (post.incremental
+                    ? "\n本次仅判断新增或修改的内容。replyContext 是按回复顺序排列的父评论摘要，仅用于理解上下文，不作为独立的命中依据。"
                     : "") +
                   (post.detailsComplete === false
                     ? "\n当前帖子详情获取失败，提供的只是列表中已有的标题和正文摘要，可能缺少完整正文、图片和评论。仅当已有文字足以明确符合分类标准时返回 match；不得推测缺失内容，不确定时返回 insufficient。"

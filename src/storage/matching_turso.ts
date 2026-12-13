@@ -1,6 +1,6 @@
 /** @file 使用带用户索引的 libSQL 表保存判定缓存、统计和轮询租约。 */
 import type { InStatement, ResultSet } from "@libsql/client/web";
-import { matchingLeaseMs, type MatchingStore } from "./matching_types.ts";
+import { type MatchingEntry, matchingLeaseMs, type MatchingStore } from "./matching_types.ts";
 
 /**
  * 创建用户隔离的 SQL 判定缓存。
@@ -133,6 +133,24 @@ export function createTursoMatchingStore(
       return result.rows[0]
         ? JSON.parse(String(result.rows[0].value_json))
         : undefined;
+    },
+    /**
+     * 批量读取本账号在其它话题的判定，跳过不存在的键。
+     * @param {string[]} keys 同帖的不同话题缓存键。
+     * @return {Promise<MatchingEntry[]>} 已存在的缓存。
+     */
+    async getMany(keys) {
+      const entries: MatchingEntry[] = [];
+      for (let i = 0; i < keys.length; i += 100) {
+        const batch = keys.slice(i, i + 100);
+        const result = await execute({
+          sql: "SELECT value_json FROM matching_cache WHERE user_id = ? AND cache_key IN (" +
+            batch.map(() => "?").join(",") + ")",
+          args: [userId, ...batch],
+        });
+        for (const row of result.rows) entries.push(JSON.parse(String(row.value_json)));
+      }
+      return entries;
     },
     /**
      * 写入判定缓存并同步待处理索引。
