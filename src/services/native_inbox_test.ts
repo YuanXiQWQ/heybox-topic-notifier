@@ -79,6 +79,28 @@ for (const backend of ["kv", "turso"]) {
       assertEquals(tested.events.map((event) => event.kind), ["service"]);
       assertEquals(tested.events[0].path, "/settings");
       assertEquals((await user.listPendingMatches()).length, 0);
+      const current = "/admin?verify=" + crypto.randomUUID();
+      for (const path of ["/admin?verify=" + crypto.randomUUID(), current]) {
+        await enqueueNativeNotifications(storage, "alice", {
+          id: path,
+          title: "Verification",
+          body: "",
+          path,
+        }, settings);
+      }
+      const pending = await readActiveNativeNotifications(
+        user, tested.cursor, () => Promise.resolve(current),
+      );
+      assertEquals(pending.events.map((event) => event.path), [current]);
+      const recovered = await readActiveNativeNotifications(
+        user, tested.cursor, () => Promise.resolve(undefined),
+      );
+      assertEquals(recovered.events, []);
+      assertEquals(recovered.cursor, pending.cursor);
+      assertEquals(
+        (await readActiveNativeNotifications(user, "")).events,
+        tested.events,
+      );
       await assertRejects(
         () =>
           readActiveNativeNotifications({

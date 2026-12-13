@@ -27,4 +27,6 @@ jobs:
         run: python3 -B scripts/native_publisher_test.py
 
       - name: Verify deployment rollback and cleanup
-        run: bash ops/deploy_test.sh
+        run: |
+          bash ops/deploy_test.sh
+          bash ops/sync_sdk_test.sh

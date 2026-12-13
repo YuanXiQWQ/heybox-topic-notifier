@@ -350,15 +350,15 @@ public final class MainActivity extends ComponentActivity {
      * @param {Intent} intent 系统通知参数。
      */
     private void consumeIntent(Intent intent) { pendingUpdatePage = intent.getBooleanExtra("updatePage", false); pendingNotificationPath = intent.getStringExtra("notificationPath"); pendingNotificationUser = intent.getStringExtra("notificationUser"); if (reply != null) openPendingNotification(); }
-    /** 冷启动和已打开窗口使用同一账号检查。旧系统通知携带 /history 时也打开工作区。 */
+    /** 冷启动和已打开窗口使用同一账号检查与通知目标白名单。 */
     private void openPendingNotification() {
         if (pendingUpdatePage) { pendingUpdatePage = false; navigateSaved("/about", null); }
         String path = pendingNotificationPath, user = pendingNotificationUser;
         pendingNotificationPath = null; pendingNotificationUser = null;
         try {
-            boolean verification = path != null && path.matches("/admin[?]verify=[a-f0-9-]{36}");
-            if ((verification || "/".equals(path) || "/history".equals(path)) && user != null && notifications.owns(user)) {
-                navigateSaved(verification ? path : "/", user);
+            String target = NotificationInbox.notificationTarget(path);
+            if (target != null && user != null && notifications.owns(user)) {
+                navigateSaved(target, user);
             }
         }
         catch (Exception ignored) { /* 不打开已失效账号的通知。 */ }

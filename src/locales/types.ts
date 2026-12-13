@@ -203,7 +203,12 @@ export type Messages = {
   matchingApiKey: string;
   matchingModel: string;
   matchingPrompt: string;
-  matchingComments: string;
+  matchingCommentLimit: string;
+  matchingReplyLimit: string;
+  matchingRevisitEnabled: string;
+  matchingRevisitMinutes: string;
+  matchingRevisitHours: string;
+  matchingRevisitLimit: string;
   matchingThinking: string;
   matchingThinkingHint: string;
   matchingDailyLimit: string;

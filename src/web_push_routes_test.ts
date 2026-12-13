@@ -3,6 +3,7 @@
 import webPush from "web-push";
 import { createECDH } from "node:crypto";
 import { createWebPushRoutes } from "./web_push_routes.ts";
+import { changeAlert } from "./services/detail_alert.ts";
 import { createKvStorage } from "./storage/kv.ts";
 import { defaultAppSettingsFromEnv } from "./services/default_settings.ts";
 import { sessionTokenHash } from "./auth/session.ts";
@@ -81,6 +82,44 @@ Deno.test("browser subscriptions require session and CSRF and never accept clien
         .json()).enabled,
       true,
     );
+    const incident = crypto.randomUUID();
+    await changeAlert(storage.administration!, (state) => {
+      state.incident = {
+        id: incident, since: Date.now() - 1000000, count: 1,
+        nodes: ["oracle"], round: "one", sent: ["alice"],
+      };
+      return true;
+    });
+    /**
+     * @param {string} id 待核实的验证事件。
+     * @return {Promise<boolean>} 当前浏览器能否展示该提醒。
+     */
+    const allowed = async (id: string) =>
+      (await (await app.request(`/status?device=${deviceId}&incident=${id}`, {
+        headers,
+      })).json()).verificationActive;
+    assertEquals(await allowed(incident), false);
+    await storage.saveAccount({
+      id: "owner", username: "owner", role: "superadmin",
+      createdAt: new Date().toISOString(),
+    });
+    const alice = { id: "alice", username: "alice" };
+    assertEquals(await storage.administration!.editUser("owner", {
+      ...alice, role: "admin", roleVersion: 0,
+    }), "ok");
+    assertEquals(await allowed(incident), true);
+    assertEquals(await allowed(crypto.randomUUID()), false);
+    await changeAlert(storage.administration!, (state) => {
+      state.rules.notify = false;
+      return true;
+    });
+    assertEquals(await allowed(incident), false);
+    await changeAlert(storage.administration!, (state) => {
+      state.rules.notify = true;
+      delete state.incident;
+      return true;
+    });
+    assertEquals(await allowed(incident), false);
     const blocked = await app.request("/subscription", {
       method: "POST",
       headers: requestHeaders,

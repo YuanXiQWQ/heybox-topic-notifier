@@ -40,6 +40,15 @@ export function matchingForProfile(
   return normalizeMatchingSettings({
     ...app.matching,
     ...profile?.options,
+    // 单开关配置的回复跟随本配置的评论选择，不能继承另一套配置的开关。
+    ...(profile?.options && profile.options.includeReplies === undefined
+      ? { includeReplies: profile.options.includeComments === true } : {}),
+    ...(profile?.options ? {
+      replyLimit: profile.options.replyLimit ?? profile.options.commentLimit,
+      revisitEnabled: profile.options.revisitEnabled ?? true,
+      revisitHours: profile.options.revisitHours,
+      revisitLimit: profile.options.revisitLimit,
+    } : {}),
     counterexamples: profile
       ? profile.options?.counterexamples
       : app.matching?.counterexamples,

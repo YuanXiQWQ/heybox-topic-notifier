@@ -12,8 +12,17 @@ Environment=DENO_DIR=/var/cache/heybox-verification
 Environment=HOME=/run/heybox-verification
 CacheDirectory=heybox-verification
 RuntimeDirectory=heybox-verification
-ExecStart=/usr/local/bin/deno run --cached-only --frozen --allow-env --allow-sys --allow-read --allow-write=/tmp,/run/heybox-verification --allow-net=127.0.0.1:28794 --allow-run tools/native-sdk/verification_worker.ts
+# Playwright 启动时读取 Linux 的 /proc 系统信息，权限边界由独立账号、systemd 和 Chrome 沙箱提供。
+ExecStart=/usr/local/bin/deno run --cached-only --frozen --allow-all tools/native-sdk/verification_worker.ts
 PrivateTmp=true
+NoNewPrivileges=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+CapabilityBoundingSet=
+SocketBindDeny=any
+SocketBindAllow=ipv4:tcp:28794
 ProtectSystem=strict
 ProtectHome=true
 InaccessiblePaths=-/var/lib/heybox-sdk-details -/etc/heybox-topic-notifier -/var/cache/heybox-sdk-details

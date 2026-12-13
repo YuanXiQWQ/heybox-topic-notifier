@@ -250,8 +250,12 @@ Deno.test("poller refreshes existing matched post details without notifying agai
       listLatestPosts: () => Promise.resolve([oldPost]),
     } as TopicSource,
     storage: {
-      getSettings: () => Promise.resolve(settings),
-      listMatchedPostIndex: () => Promise.resolve([{ postId: "existing" }]),
+      getSettings: () => Promise.resolve({
+        ...settings, commonKeywordRules: [{ keyword: "common-hit", locations: ["body"] }],
+      }),
+      listMatchedPostIndex: () => Promise.resolve([{
+        postId: "existing", detailRefreshedAt: existingRecord.detailRefreshedAt,
+      }]),
       listMatchesForPost: () => Promise.resolve([existingRecord]),
       saveMatch: (record: MatchRecord) => {
         savedRecords.push(record);
@@ -268,6 +272,14 @@ Deno.test("poller refreshes existing matched post details without notifying agai
   assertEquals(savedRecords.length, 1);
   assertEquals(savedRecords[0].id, existingRecord.id);
   assertEquals(savedRecords[0].post, refreshedPost);
+  assertEquals(savedRecords[0].revisit?.checks, 0);
+  existingRecord.revisit = { startedAt: Date.now() - 7 * 3600000, checks: 3 };
+  existingRecord.detailRefreshedAt = new Date(Date.now() - 7 * 3600000).toISOString();
+  await poller.runOnce();
+  assertEquals(savedRecords[1].revisit?.checks, 4);
+  existingRecord.revisit = savedRecords[1].revisit;
+  await poller.runOnce();
+  assertEquals(detailedPostIds, ["existing", "existing"]);
   assert(Number.isFinite(Date.parse(savedRecords[0].detailRefreshedAt ?? "")));
   assertEquals(sentMatches, 0);
 });

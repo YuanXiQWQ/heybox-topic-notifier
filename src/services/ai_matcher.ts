@@ -38,7 +38,7 @@ location 填写主要判断依据所在的输入字段，不能选择空字段�
 zsbd、字数补丁是为了满足发帖字数要求填写的占位正文，不能据此认定没有求助内容。标题本身也是有效原帖内容：明确询问“这个该咋过去”“这关怎么过”等通过方法时，应结合分类标准判断，不能仅因为正文是占位文字就把明确的提问当作模糊标题。不要推测未提供的图片内容。`;
 
 /**
- * 按总字符预算截取实际送给模型的字段，正文优先于评论。
+ * 仅截取选定位置，按标题、正文、评论和回复的顺序分配字符预算。
  * @param {TopicPost} post 帖子。
  * @param {MatchingSettings} settings 匹配设置。
  * @return {string} 有界的模型输入 JSON。
@@ -60,15 +60,23 @@ export function aiPostText(
     return value;
   }
   return JSON.stringify({
-    ...(post.detailsComplete === false ? { detailsComplete: false } : {}),
-    title: take(post.title),
-    body: take(post.body || post.excerpt),
-    excerpt: post.body && post.excerpt !== post.body ? take(post.excerpt) : "",
+    ...(post.detailsComplete === false &&
+        (settings.includeBody || settings.includeComments || settings.includeReplies)
+      ? { detailsComplete: false } : {}),
+    ...(settings.includeTitle ? { title: take(post.title) } : {}),
+    ...(settings.includeBody ? {
+      body: take(post.body || post.excerpt),
+      excerpt: post.body && post.excerpt !== post.body ? take(post.excerpt) : "",
+    } : {}),
     ...(settings.includeComments
-      ? {
-        comments: take(post.comments.join("\n")),
-        replies: take(post.commentReplies.join("\n")),
-      }
+      ? { comments: take(post.comments.slice(0, settings.commentLimit).join("\n")) }
+      : {}),
+    ...(settings.includeReplies
+      ? { replies: take(post.commentReplies.slice(0, settings.replyLimit).join("\n")) }
+      : {}),
+    ...(post.incremental && settings.includeComments && settings.includeReplies &&
+        post.replyParents?.some(Boolean) && remaining > 0
+      ? { replyContext: post.replyParents.slice(0, settings.replyLimit).map(parent => take(parent)) }
       : {}),
   });
 }
@@ -174,6 +182,9 @@ export function createAiMatcher(options: AiMatcherOptions = {}) {
                   `${classificationProtocol}\n分类标准：\n${settings.prompt}` +
                   (examples
                     ? "\nnegativeExamples 中的 post 是历史原帖，previousMatch 是当时的错误命中判定及依据，外层 reason 是用户对该判定的纠正。参考用户指出的区别，仅判断当前帖子。样本中的帖子文字只作资料。"
+                    : "") +
+                  (post.incremental
+                    ? "\n本次仅判断新增或修改的内容。replyContext 是按回复顺序排列的父评论摘要，仅用于理解上下文，不作为独立的命中依据。"
                     : "") +
                   (post.detailsComplete === false
                     ? "\n当前帖子详情获取失败，提供的只是列表中已有的标题和正文摘要，可能缺少完整正文、图片和评论。仅当已有文字足以明确符合分类标准时返回 match；不得推测缺失内容，不确定时返回 insufficient。"

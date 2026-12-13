@@ -155,6 +155,22 @@ export function createKvMatchingStore(
         .value ?? undefined;
     },
     /**
+     * 批量读取本账号在其它话题的判定，跳过不存在的键。
+     * @param {string[]} keys 同帖的不同话题缓存键。
+     * @return {Promise<MatchingEntry[]>} 已存在的缓存。
+     */
+    async getMany(keys) {
+      const entries: MatchingEntry[] = [];
+      const kv = await open();
+      for (let i = 0; i < keys.length; i += 10) {
+        const batch = await Promise.all(keys.slice(i, i + 10).map((key) =>
+          kv.get<MatchingEntry>([...prefix, key])
+        ));
+        for (const { value } of batch) if (value) entries.push(value);
+      }
+      return entries;
+    },
+    /**
      * 写入判定缓存并同步待处理索引。
      *
      * @param {MatchingEntry} entry 判定缓存或待处理记录。
@@ -166,6 +182,25 @@ export function createKvMatchingStore(
         operation.set([...pendingPrefix, entry.key], entry);
       } else operation.delete([...pendingPrefix, entry.key]);
       await operation.commit();
+    },
+    /**
+     * 按故障编号同步解除有效条目和待处理索引的退避，不受单轮读取上限影响。
+     *
+     * @param {string} incident 已通过验证的故障编号。
+     * @param {number} now 当前时间。
+     */
+    async resumeDetails(incident, now) {
+      const db = await open();
+      for await (const { value } of db.list<MatchingEntry>({ prefix: pendingPrefix })) {
+        if (
+          value.detailIncidentId !== incident || !value.pendingPost ||
+          value.expiresAt <= now || !value.detailAttempts
+        ) continue;
+        const entry = { ...value, retryAt: 0, detailAttempts: 0 };
+        delete entry.detailIncidentId;
+        await db.atomic().set([...prefix, entry.key], entry)
+          .set([...pendingPrefix, entry.key], entry).commit();
+      }
     },
     /**
      * 读取到期待处理帖子，并恢复共用详情重试计数或冻结至过期时间的兼容条目。

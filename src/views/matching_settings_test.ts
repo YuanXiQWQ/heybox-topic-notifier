@@ -293,3 +293,38 @@ Deno.test("profile forms preserve scoped credentials, copies, association and ad
   assertEquals(legacy.topics[0].profileId, "copy");
   assertEquals(legacy.matchingProfiles, saved.matchingProfiles);
 });
+
+Deno.test("每套配置独立保存匹配位置、评论上限和回访间隔", () => {
+  const settings = settingsFromForm({
+    matchingProfiles: JSON.stringify([
+      { id: "default", options: { includeComments: true } },
+      { id: "b", name: "B", options: {
+        includeTitle: false, includeBody: false, includeReplies: true,
+        commentLimit: 38, replyLimit: 8, revisitEnabled: false, revisitMinutes: 75,
+        revisitHours: 48, revisitLimit: 9,
+      } },
+    ]),
+  }, defaultAppSettingsFromEnv());
+  assertEquals(settings.matching?.includeReplies, true);
+  assertEquals(settings.matching?.commentLimit, 20);
+  assertEquals(settings.matching?.revisitMinutes, 360);
+  const options = settings.matchingProfiles![1].options!;
+  assertEquals(options.includeTitle, false);
+  assertEquals(options.includeBody, false);
+  assertEquals(options.includeReplies, true);
+  assertEquals(options.commentLimit, 38);
+  assertEquals(options.replyLimit, 8);
+  assertEquals(options.revisitEnabled, false);
+  assertEquals(settings.matching?.revisitEnabled, true);
+  assertEquals(normalizeMatchingSettings({ commentLimit: 36 }).replyLimit, 36);
+  assertEquals(normalizeMatchingSettings({ commentLimit: 36, replyLimit: 93 }).replyLimit, 60);
+  assertEquals(options.revisitMinutes, 75);
+  assertEquals(options.revisitHours, 48);
+  assertEquals(options.revisitLimit, 9);
+  assertEquals(settings.matching?.revisitHours, 24);
+  assertEquals(settings.matching?.revisitLimit, 4);
+  assertEquals(normalizeMatchingSettings({ revisitHours: 999 }).revisitHours, 720);
+  assertEquals(normalizeMatchingSettings({ revisitLimit: 0 }).revisitLimit, 1);
+  assertEquals(normalizeMatchingSettings({ commentLimit: 500 }).commentLimit, 60);
+  assertEquals(normalizeMatchingSettings({ revisitMinutes: -1 }).revisitMinutes, 5);
+});

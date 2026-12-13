@@ -443,6 +443,7 @@ Deno.test("flat detail comment groups preserve root comments and replies outside
   assertEquals(result.detailsComplete, true);
   assertEquals(result.comments, ["第一条主评论", "第二条主评论"]);
   assertEquals(result.commentReplies, ["第一条回复", "第二条回复"]);
+  assertEquals(result.replyParents, ["第一条主评论", "第二条主评论"]);
 });
 
 Deno.test("nested native details validate the body identity and retain their comment groups", async () => {
@@ -1067,3 +1068,12 @@ for (const restriction of ["show_captcha", "http_429", "business_rate_limit"]) {
     assertEquals(details, 2);
   });
 }
+
+Deno.test("评论活动使用列表中的数字计数和时间，忽略相对时间文案", () => {
+  const result = parseHeyboxTopicPosts({ result: { links: [
+    { linkid: "1", title: "甲", stats: { comment_num: 0, last_reply_time: 1780000000 } },
+    { linkid: "2", title: "乙", reply_count: "2", reply_time: "三分钟前" },
+    { linkid: "3", title: "丙", reply_time: "刚刚" },
+  ] } }, "topic");
+  assertEquals(result.map((p) => p.commentActivity), ["0/1780000000", "2/", undefined]);
+});

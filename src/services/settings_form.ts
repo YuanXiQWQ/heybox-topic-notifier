@@ -228,7 +228,20 @@ export function matchingSettingsFromForm(
     model: String(form.matchingModel ?? previous.model),
     prompt: String(form.matchingPrompt ?? previous.prompt),
     counterexamples: previous.counterexamples,
+    includeTitle: !form.matchingLocations || form.matchingIncludeTitle === "on",
+    includeBody: !form.matchingLocations || form.matchingIncludeBody === "on",
     includeComments: form.matchingIncludeComments === "on",
+    includeReplies: form.matchingLocations
+      ? form.matchingIncludeReplies === "on"
+      : form.matchingIncludeComments === "on",
+    commentLimit: Number(form.matchingCommentLimit ?? previous.commentLimit),
+    replyLimit: Number(form.matchingReplyLimit ?? previous.replyLimit),
+    revisitEnabled: form.matchingReplyLimit !== undefined
+      ? form.matchingRevisitEnabled === "on"
+      : previous.revisitEnabled,
+    revisitMinutes: Number(form.matchingRevisitMinutes ?? previous.revisitMinutes),
+    revisitHours: Number(form.matchingRevisitHours ?? previous.revisitHours),
+    revisitLimit: Number(form.matchingRevisitLimit ?? previous.revisitLimit),
     disableThinking: form.matchingEnableThinking !== "on",
     dailyLimit: Number(form.matchingDailyLimit ?? previous.dailyLimit),
     maxInputChars: Number(form.matchingMaxInputChars ?? previous.maxInputChars),

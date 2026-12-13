@@ -22,7 +22,7 @@ export type GuestSessionOptions = {
 /**
  * 创建共享匿名会话的详情传输；过期或缺少令牌时才初始化，验证码不更换身份。
  * @param {GuestSessionOptions} options 匿名初始化器、HTTP 客户端及时间来源。
- * @return {(id: string) => Promise<Response>} 仅允许公开帖子标识的详情请求。
+ * @return {(id: string, page?: number) => Promise<Response>} 仅允许公开帖子标识的详情请求。
  */
 export function createGuestDetailFetch(options: GuestSessionOptions) {
   const now = options.now ?? Date.now;
@@ -57,9 +57,10 @@ export function createGuestDetailFetch(options: GuestSessionOptions) {
   /**
    * 使用同一匿名身份签名和读取详情，限制响应大小并在异常时退避。
    * @param {string} id 公开帖子标识。
+   * @param {number} [page] 评论页码。
    * @return {Promise<Response>} 可由既有正文解析器处理的响应。
    */
-  async function read(id: string): Promise<Response> {
+  async function read(id: string, page = 1): Promise<Response> {
     if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) {
       throw new Error("Invalid post id");
     }
@@ -72,6 +73,7 @@ export function createGuestDetailFetch(options: GuestSessionOptions) {
         new Date(now()),
       );
       url.searchParams.set("link_id", id);
+      if (page > 1) url.searchParams.set("page", String(page));
       url.searchParams.set("_time", String(signature.time));
       url.searchParams.set("nonce", signature.nonce);
       url.searchParams.set("hkey", signature.hkey);
@@ -138,10 +140,11 @@ export function createGuestDetailFetch(options: GuestSessionOptions) {
   /**
    * 串行使用同一匿名身份，排队请求在发送前重新检查初始化及上游冷却状态。
    * @param {string} id 公开帖标识。
+   * @param {number} [page] 评论页码。
    * @return {Promise<Response>} 有界响应；冷却期间不会发送上游请求。
    */
-  return (id: string): Promise<Response> => {
-    const request = queue.then(() => read(id));
+  return (id: string, page = 1): Promise<Response> => {
+    const request = queue.then(() => read(id, page));
     queue = request.then(() => {}, () => {});
     return request;
   };

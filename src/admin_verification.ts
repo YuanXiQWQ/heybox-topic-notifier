@@ -61,6 +61,7 @@ export function alertRules(
  * @param {Record<string,unknown>} form 管理员请求。
  * @param {string} grant 当前管理员会话摘要。
  * @param {TopicSource} [source] 取数队列，确认成功后清除对应退避。
+ * @param {(id: string) => void} [recover] 仅由成功结束当前故障的请求安排补查。
  * @return {Promise<Response>} 仅状态、节点名或隔离浏览器截图。
  */
 export async function controlVerification(
@@ -69,6 +70,7 @@ export async function controlVerification(
   form: Record<string, unknown>,
   grant: string,
   source?: TopicSource,
+  recover?: (id: string) => void,
 ): Promise<Response> {
   const state = await store.readAlert();
   const i = visibleIncident(state);
@@ -109,12 +111,17 @@ export async function controlVerification(
       ) return response;
       const result = await response.json();
       if (op === "frame" && result.accepted === true) {
-        source?.verificationAccepted?.(name);
+        let resolved = false;
         await changeAlert(store, (s) => {
-          if (s.incident?.id !== form.id) return false;
+          // 版本冲突会重试，只有最终提交者可以解除退避并安排补查。
+          resolved = s.incident?.id === i?.id && !!i;
+          if (!resolved) return false;
           delete s.incident;
           return true;
         });
+        if (!resolved || !i) return new Response(null, { status: 410 });
+        source?.verificationAccepted?.(name, i.id);
+        recover?.(i.id);
         return Response.json({ accepted: true });
       }
       return Response.json({ ready: result.ready === true });

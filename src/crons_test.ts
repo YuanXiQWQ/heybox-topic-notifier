@@ -55,6 +55,40 @@ Deno.test("scheduler shutdown drains in-flight work and rejects new per-user and
   assertEquals(runs, 1);
 });
 
+Deno.test("手动查询与验证重叠时等待原操作落盘，原请求失败也能补查", async () => {
+  const manual = Promise.withResolvers<void>();
+  const began = Promise.withResolvers<void>();
+  const done = Promise.withResolvers<void>();
+  const runs: string[] = [];
+  const scheduler = createPollScheduler({
+    storage: {
+      getSettings: () => Promise.resolve({ polling: { enabled: true, ...fiveMinutes } }),
+    },
+    poller: {
+      runOnce: (_storage: unknown, _settings: unknown, id?: string) => {
+        runs.push(id ?? "manual");
+        if (!id) return manual.promise;
+        done.resolve();
+        return Promise.resolve();
+      },
+    },
+    monitor: {
+      begin: () => began.resolve(),
+      flush: () => Promise.resolve(),
+    },
+  } as unknown as Parameters<typeof createPollScheduler>[0]);
+  const work = scheduler.runManual();
+  assertStrictEquals(work, scheduler.runManual());
+  scheduler.recover("confirmed");
+  await began.promise;
+  assertEquals(runs, ["manual"]);
+  manual.reject(new Error("manual failed"));
+  await work.catch(() => {});
+  await done.promise;
+  await scheduler.stop();
+  assertEquals(runs, ["manual", "confirmed"]);
+});
+
 Deno.test("shouldPollFromLastStart runs when no previous poll exists", () => {
   assertEquals(
     shouldPollFromLastStart(

@@ -1,5 +1,6 @@
 /** @file 为当前登录浏览器提供通知能力查询和受 CSRF 保护的订阅管理。 */
 import { isAdministrator } from "./auth/roles.ts";
+import { verificationNotificationPath } from "./services/detail_alert.ts";
 import { Hono } from "@hono/hono";
 import { bodyLimit } from "@hono/hono/body-limit";
 import {
@@ -46,10 +47,17 @@ export function createWebPushRoutes(storage: Storage): Hono {
         device.id === deviceId && device.sessionHash === sessionHash
       )
       : false;
+    const incident = c.req.query("incident");
     return c.json({
       userId: session.userId,
       enabled,
-      ...(c.req.query("verification") === "1"
+      ...(incident !== undefined
+        ? {
+          verificationActive: !!enabled &&
+            await verificationNotificationPath(storage, session.userId) ===
+              "/admin?verify=" + incident,
+        }
+        : c.req.query("verification") === "1"
         ? {
           administrator: isAdministrator(
             await storage.getAccountById(session.userId),

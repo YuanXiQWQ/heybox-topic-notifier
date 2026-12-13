@@ -444,8 +444,51 @@ globalThis.initMatchingProfiles = function initMatchingProfiles(section, load) {
     load(profile, secretField(profile.id).value);
     exampleEditor?.restore();
     switching = false;
+    updateDetailRows(false);
     updateUsage();
     toggle.textContent = name(active);
+  }
+
+  /**
+   * 汇总当前配置的 AI 位置、公共关键词与关联话题的独立关键词，未选用的字段保留值。
+   * @param {boolean} animate 是否沿用设置页展开动画。
+   */
+  function updateDetailRows(animate = true) {
+    if (!control('revisitEnabled')) return;
+    const mode = control('mode').value;
+    const locations = new Set();
+    if (mode !== 'rules') {
+      if (control('includeBody').checked) locations.add('body');
+      if (control('includeComments').checked) locations.add('comments');
+      if (control('includeReplies').checked) locations.add('replies');
+    }
+    if (mode !== 'ai') {
+      const target = activeKeywordTargetInput().value || 'common';
+      const current = serializeKeywordRows(keyword);
+      const sources = [target === 'common' ? current : commonKeywordRulesInput().value];
+      for (const entry of topicEntries()) {
+        if (!entry.id || entry.profile !== active) continue;
+        sources.push(target === entry.id ? current : topicKeywordRulesValue(entry.row));
+      }
+      for (const source of sources) {
+        for (const rule of parseRules(source)) {
+          if (!rule.keyword?.trim()) continue;
+          for (const location of rule.locations || []) locations.add(location);
+        }
+      }
+    }
+    const details = locations.has('body') || locations.has('comments') || locations.has('replies');
+    const revisit = details && control('revisitEnabled').checked;
+    for (const [key, visible] of [
+      ['commentLimit', locations.has('comments')],
+      ['replyLimit', locations.has('replies')],
+      ['revisitEnabled', details],
+      ['revisitMinutes', revisit],
+      ['revisitHours', revisit],
+      ['revisitLimit', revisit],
+    ]) {
+      setMatchingRowVisible(control(key)?.closest('.matching-conditional-row'), visible, animate);
+    }
   }
 
   /** 根据当前配置的调用量、价格与上限刷新高级设置。 */
@@ -511,6 +554,7 @@ globalThis.initMatchingProfiles = function initMatchingProfiles(section, load) {
       entry.row.querySelector('[data-action="edit-topic-keywords"]').hidden =
         entry.profile.options.mode === 'ai';
     }
+    updateDetailRows(restored);
     for (const row of grid.querySelectorAll('[data-profile-row]')) {
       const box = row.querySelector('[data-profile-topics]');
       box.textContent = '';
@@ -801,6 +845,11 @@ globalThis.initMatchingProfiles = function initMatchingProfiles(section, load) {
     topics.querySelector('.topic-rule-grid'),
     { childList: true },
   );
+  keyword.addEventListener('input', () => updateDetailRows());
+  keyword.addEventListener('change', () => updateDetailRows());
+  new MutationObserver(() => updateDetailRows()).observe(
+    keyword.querySelector('.keyword-rule-grid'), { childList: true },
+  );
   form.addEventListener('profile-capture', capture);
   form.addEventListener('profile-saved', (event) => {
     const submitted = JSON.parse(event.detail.get('matchingProfiles'));
@@ -818,6 +867,7 @@ globalThis.initMatchingProfiles = function initMatchingProfiles(section, load) {
     capture();
     updateUsage();
     if (event.target === control('mode')) refreshTopics();
+    else if (event.target.type === 'checkbox') updateDetailRows();
   });
   return {
     /** 恢复离线页面或服务端提供的当前配置。 */

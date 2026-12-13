@@ -9,6 +9,17 @@ abstract class NotificationInbox {
     private static final int MAX_PAGES = 10;
     /** 与服务端分页上限保持一致，满批时继续读取。 */
     private static final int PAGE_SIZE = 100;
+    /**
+     * 仅允许通知打开明确的站内路径，兼容指向历史页的旧命中通知。
+     *
+     * @param {String} path 通知携带的目标。
+     * @return {String} 安全的跳转路径，无效时为空。
+     */
+    static String notificationTarget(String path) {
+        if ("/".equals(path) || "/history".equals(path)) return "/";
+        if ("/settings".equals(path) || (path != null && path.matches("/admin[?]verify=[a-f0-9-]{36}"))) return path;
+        return null;
+    }
     /** @return {JSONObject} 当前设备通知绑定的副本。 */
     protected abstract JSONObject binding();
     /** @return {String} 当前会话摘要。 @throws Exception 会话读取失败。 */

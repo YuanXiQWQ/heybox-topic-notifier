@@ -2,7 +2,7 @@
  * @file 本文件实现小黑盒话题帖子数据源。
  */
 import type { PollSort, TopicPost } from "../models.ts";
-import type { TopicListOptions, TopicSource } from "./topic_source.ts";
+import { commentPageSize, type TopicListOptions, type TopicSource } from "./topic_source.ts";
 import {
   createHeyboxSignatureParams,
   type HeyboxSignatureMode,
@@ -24,7 +24,7 @@ export type HeyboxTopicSourceConfig = {
   dw?: string;
   fetchFn?: typeof fetch;
   /** 独立匿名会话提供的详情传输；列表仍使用原有请求配置。 */
-  fetchDetail?: (id: string) => Promise<Response>;
+  fetchDetail?: (id: string, page: number) => Promise<Response>;
   /** 报告上游固定限制代码，供原生会话管理器区分令牌拒绝与验证码。 */
   onDetailRestricted?: (reason: string) => void;
   /** 收到官方验证挑战后持久保存公开应用编号与原帖子，不包含回执或身份。 */
@@ -127,11 +127,12 @@ export function createHeyboxTopicSource(
     /**
      * 获取帖子详情并与列表帖子合并。
      *
-     * @param post 列表接口返回的帖子。
-     * @return 补全详情后的帖子。
+     * @param {TopicPost} post 列表接口返回的帖子。
+     * @param {number} [page] 评论页码。
+     * @return {Promise<TopicPost>} 补全详情后的帖子。
      */
-    async getPostDetails(post: TopicPost): Promise<TopicPost> {
-      return await hydrateTopicPost(post);
+    async getPostDetails(post: TopicPost, page = 1): Promise<TopicPost> {
+      return await hydrateTopicPost(post, page);
     },
 
     /**
@@ -280,9 +281,10 @@ export function createHeyboxTopicSource(
    * 尝试通过详情接口补全帖子内容，并标记正文是否完整。
    *
    * @param {TopicPost} post 待补全帖子。
+   * @param {number} page 评论页码。
    * @return {Promise<TopicPost>} 补全后的帖子；失败时保留列表内容并标记详情不可用。
    */
-  async function hydrateTopicPost(post: TopicPost): Promise<TopicPost> {
+  async function hydrateTopicPost(post: TopicPost, page: number): Promise<TopicPost> {
     post = { ...post };
     delete post.detailUnavailable;
     delete post.detailDeferredUntil;
@@ -291,7 +293,7 @@ export function createHeyboxTopicSource(
     }
 
     try {
-      const detailPost = await fetchLinkDetailPost(post);
+      const detailPost = await fetchLinkDetailPost(post, page);
       if (
         detailPost?.detailCaptcha || detailPost?.detailUnavailable === "deleted"
       ) return detailPost;
@@ -305,15 +307,17 @@ export function createHeyboxTopicSource(
   }
 
   /**
-   * 读取正文和首屏评论；明确删除的帖子单独标记，来源受限制时共享冷却。
+   * 读取正文和指定页评论；明确删除的帖子单独标记，来源受限制时共享冷却。
    * 默认 HTTP 请求限时十秒，注入的匿名传输自行限制初始化与请求时限。
-   * 原生接口省略分页参数会返回空评论列表，显式读取第一页的二十个评论组。
+   * 原生接口省略分页参数会返回空评论列表，显式指定页码及每页评论组数。
    *
    * @param {TopicPost} post 列表接口返回的帖子。
+   * @param {number} page 评论页码。
    * @return {Promise<TopicPost | undefined>} 详情帖子，接口无可用内容时返回 undefined。
    */
   async function fetchLinkDetailPost(
     post: TopicPost,
+    page: number,
   ): Promise<TopicPost | undefined> {
     if ((config.now?.() ?? new Date()).getTime() < detailBlockedUntil) {
       return undefined;
@@ -322,8 +326,8 @@ export function createHeyboxTopicSource(
     const params: Record<string, string> = {
       ...await signedRequestParams(linkTreePath),
       link_id: post.id,
-      page: "1",
-      limit: "20",
+      page: String(page),
+      limit: String(commentPageSize),
     };
 
     for (const [key, value] of Object.entries(params)) {
@@ -331,7 +335,7 @@ export function createHeyboxTopicSource(
     }
 
     const response = config.fetchDetail
-      ? await config.fetchDetail(post.id)
+      ? await config.fetchDetail(post.id, page)
       : await fetchFn(url, {
         signal: AbortSignal.timeout(10000),
         headers: {
@@ -421,6 +425,9 @@ export function createHeyboxTopicSource(
       body,
       comments: [...detail.comments, ...grouped.comments],
       commentReplies: [...detail.commentReplies, ...grouped.commentReplies],
+      ...(grouped.replyParents.length ? {
+        replyParents: [...detail.commentReplies.map(() => ""), ...grouped.replyParents],
+      } : {}),
     };
   }
 
@@ -479,7 +486,19 @@ export function parseHeyboxTopicPosts(
 
   return links.map((link) => {
     const record = asRecord(link);
-    return postFromHeyboxRecord(record, topicId);
+    const post = postFromHeyboxRecord(record, topicId);
+    const stats = asRecord(record.stats);
+    const counts = ["comment_num", "comment_count", "reply_num", "reply_count"];
+    const times = ["last_reply_time", "last_reply_at", "last_comment_time", "reply_time"];
+    const count = stringField(record, counts) || stringField(stats, counts);
+    const latest = stringField(record, times) || stringField(stats, times);
+    // 相对时间文案会随时钟变化，仅采用可比较的原始数值。
+    const marker = [
+      /^\d{1,10}$/.test(count) ? count : "",
+      /^\d{9,13}$/.test(latest) ? latest : "",
+    ].join("/");
+    if (marker !== "/") post.commentActivity = marker;
+    return post;
   }).filter((post) => post.id && (post.title || post.excerpt || post.body));
 }
 
@@ -555,13 +574,14 @@ function normalizeHeyboxDetailRecord(
  * 解析详情接口的评论分组；每组首条是主评论，其余条目作为回复。
  * 只读取当前响应已包含的评论，不将第一页或部分回复视为全部评论。
  * @param {unknown} value 顶层 comments 或原生 comment.comments。
- * @return {{comments: string[]; commentReplies: string[]}} 已返回的主评论及回复文本。
+ * @return {{comments: string[]; commentReplies: string[]; replyParents: string[]}} 主评论、回复及其所属主评论摘要。
  */
 function heyboxDetailCommentGroups(
   value: unknown,
-): { comments: string[]; commentReplies: string[] } {
+): { comments: string[]; commentReplies: string[]; replyParents: string[] } {
   const comments: string[] = [], commentReplies: string[] = [];
-  if (!Array.isArray(value)) return { comments, commentReplies };
+  const replyParents: string[] = [];
+  if (!Array.isArray(value)) return { comments, commentReplies, replyParents };
   for (const group of value) {
     const entries = asRecord(group).comment;
     if (!Array.isArray(entries)) {
@@ -569,12 +589,14 @@ function heyboxDetailCommentGroups(
       if (text) comments.push(text);
       continue;
     }
+    const parent = (textFromUnknown(entries[0]) || "").slice(0, 160);
     entries.forEach((entry, index) => {
       const text = textFromUnknown(entry);
       if (text) (index === 0 ? comments : commentReplies).push(text);
+      if (text && index > 0) replyParents.push(parent);
     });
   }
-  return { comments, commentReplies };
+  return { comments, commentReplies, replyParents };
 }
 
 /**
@@ -664,7 +686,9 @@ function mergeTopicPosts(
   detailPost: TopicPost,
 ): TopicPost {
   return {
+    ...(listPost.commentActivity ? { commentActivity: listPost.commentActivity } : {}),
     body: detailPost.body,
+    ...(detailPost.replyParents ? { replyParents: detailPost.replyParents } : {}),
     commentReplies: detailPost.commentReplies.length > 0
       ? detailPost.commentReplies
       : listPost.commentReplies,
