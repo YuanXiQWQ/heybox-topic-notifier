@@ -71,6 +71,8 @@ public final class MainActivity extends ComponentActivity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     /** 当前窗口持有更新回调，进程协调器只保留弱引用。 */
     private final Runnable updateListener = this::emit;
+    /** 区分当前进程内的界面重建与应用冷启动。 */
+    private static final String PROCESS_SESSION = java.util.UUID.randomUUID().toString();
     private boolean resumed;
     /** 网络较慢时只保留一轮前台补取，避免每十五秒积压一个后台任务。 */
     private volatile boolean pollInFlight;
@@ -179,7 +181,16 @@ public final class MainActivity extends ComponentActivity {
                 ((WebView.WebViewTransport) result.obj).setWebView(external); result.sendToTarget(); return true;
             }
         });
-        if (saved == null || web.restoreState(saved) == null) web.loadUrl(BuildConfig.APP_ORIGIN + "/");
+        if (saved != null && PROCESS_SESSION.equals(saved.getString("adminProcessSession"))) {
+            if (web.restoreState(saved) == null) web.loadUrl(BuildConfig.APP_ORIGIN + "/");
+        } else {
+            CookieManager.getInstance().setCookie(BuildConfig.APP_ORIGIN + "/admin", expiredAdminCookie(), ignored -> {
+                if (isFinishing() || isDestroyed()) return;
+                String previous = saved == null ? null : saved.getString("adminReturnUrl");
+                if (isAdminUrl(previous)) web.loadUrl(previous);
+                else if (saved == null || web.restoreState(saved) == null) web.loadUrl(BuildConfig.APP_ORIGIN + "/");
+            });
+        }
         consumeIntent(getIntent());
         worker.execute(() -> { HonorPush.register(getApplicationContext(), device); emit(); });
         worker.execute(() -> { try { updates.restore(); if (updates.hasPendingResume()) handler.post(this::resumeUpdateDownload); } catch (Exception error) { /* 已下载包不可用时可重新检查。 */ } });
@@ -311,7 +322,27 @@ public final class MainActivity extends ComponentActivity {
         });
     }
     /** @param {Bundle} state 系统保存容器。 */
-    @Override protected void onSaveInstanceState(Bundle state) { if (web != null) web.saveState(state); super.onSaveInstanceState(state); }
+    @Override protected void onSaveInstanceState(Bundle state) {
+        state.putString("adminProcessSession", PROCESS_SESSION);
+        if (web != null) {
+            String url = web.getUrl();
+            if (isAdminUrl(url)) state.putString("adminReturnUrl", url);
+            web.saveState(state);
+        }
+        super.onSaveInstanceState(state);
+    }
+    /**
+     * @param {String} url WebView 当前或待恢复的地址。
+     * @return {boolean} 地址是否属于本站管理员页面。
+     */
+    private static boolean isAdminUrl(String url) {
+        String admin = BuildConfig.APP_ORIGIN + "/admin";
+        return url != null && (url.equals(admin) || url.startsWith(admin + "?") || url.startsWith(admin + "/"));
+    }
+    /** @return {String} 仅清除当前站点管理员授权的 Cookie。 */
+    private static String expiredAdminCookie() {
+        return "heybox_admin_session=; Path=/admin; Max-Age=0; HttpOnly; SameSite=Strict" + (BuildConfig.APP_ORIGIN.startsWith("https:") ? "; Secure" : "");
+    }
     /** @param {Intent} intent 通知点击带来的新 Intent。 */
     @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); consumeIntent(intent); }
     /**
@@ -334,6 +365,6 @@ public final class MainActivity extends ComponentActivity {
     }
     /** 仅在可见窗口恢复已经确认的下载，避免后台启动前台服务。 */
     private void resumeUpdateDownload() { if (resumed && updates != null && updates.hasPendingResume()) UpdateService.start(this); }
-    /** 释放界面任务，已确认下载由独立服务继续，保留持久化队列和通知游标。 */
-    @Override protected void onDestroy() { resumed = false; if (updates != null) updates.detach(this); handler.removeCallbacksAndMessages(null); worker.shutdown(); notificationWorker.shutdown(); localWorker.shutdown(); if (login != null) login.close(); if (web != null) { web.stopLoading(); web.destroy(); } super.onDestroy(); }
+    /** 释放界面任务，结束界面时清除管理授权，保留后台下载和通知游标。 */
+    @Override protected void onDestroy() { if (isFinishing()) CookieManager.getInstance().setCookie(BuildConfig.APP_ORIGIN + "/admin", expiredAdminCookie()); resumed = false; if (updates != null) updates.detach(this); handler.removeCallbacksAndMessages(null); worker.shutdown(); notificationWorker.shutdown(); localWorker.shutdown(); if (login != null) login.close(); if (web != null) { web.stopLoading(); web.destroy(); } super.onDestroy(); }
 }

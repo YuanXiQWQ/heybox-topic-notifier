@@ -1388,13 +1388,16 @@ export function createAuthRoutes(
     await deleteSessionForCookie(c.req.header("cookie"), storage, config);
     const locale = localeFromRequest(c.req.raw, config.defaultLocale);
 
-    return new Response(null, {
-      headers: {
-        location: authPagePath(config.loginPath, locale),
-        "set-cookie": clearSessionCookie(c.req.url, config),
-      },
-      status: 303,
+    const headers = new Headers({
+      location: authPagePath(config.loginPath, locale),
+      "set-cookie": clearSessionCookie(c.req.url, config),
     });
+    headers.append(
+      "set-cookie",
+      "heybox_admin_session=; Path=/admin; Max-Age=0; HttpOnly; SameSite=Strict" +
+        (new URL(c.req.url).protocol === "https:" ? "; Secure" : ""),
+    );
+    return new Response(null, { headers, status: 303 });
   });
 
   return app;

@@ -1,4 +1,10 @@
 /** @file 管理表单的本地时间转换与重复提交反馈。 */
+/** 成功反馈与设置页保持相同的展示时间。 */
+const adminSuccessDurationMs = 3000;
+/** 服务端表单跳转后呈现的成功提示。 */
+const savedFeedback = document.querySelector('.admin-panel > .inline-action-status[role="status"]');
+if (savedFeedback) setTimeout(() => savedFeedback.remove(), adminSuccessDurationMs);
+
 for (const form of document.querySelectorAll('.admin-panel form')) {
   form.addEventListener('submit', () => {
     const expires = form.querySelector('input[name="expiresAt"]');
@@ -33,7 +39,7 @@ function initVerificationSettings(form, refresh) {
   const fields = form.elements;
   const status = form.querySelector('[data-autosave-status]');
   const mode = form.querySelector('[data-mode]');
-  let timer, pending, navigationRevision = 0;
+  let timer, statusTimer, pending, navigationRevision = 0;
 
   /** @return {string} 当前可提交字段的快照。 */
   function snapshot() {
@@ -55,8 +61,10 @@ function initVerificationSettings(form, refresh) {
    * @param {string} state 反馈的视觉状态。
    */
   function showStatus(text, state) {
+    clearTimeout(statusTimer);
     status.textContent = text;
     status.dataset.state = state;
+    if (state === 'success') statusTimer = setTimeout(() => showStatus('', ''), adminSuccessDurationMs);
   }
 
   /**
@@ -143,7 +151,7 @@ function initVerificationSettings(form, refresh) {
         event.metaKey || event.ctrlKey || event.shiftKey || event.altKey ||
         (!pending && snapshot() === saved)) return;
     const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
-    if (!link || link.hasAttribute('download') || link.hasAttribute('data-reunlock') ||
+    if (!link || link.hasAttribute('download') ||
         (link.target && link.target !== '_self') || link.origin !== location.origin) return;
     event.preventDefault();
     const revision = ++navigationRevision;
@@ -190,6 +198,26 @@ function initVerification(root) {
   const csrfToken = rules.elements.csrfToken.value;
   let active, timer, checking = false;
   initVerificationSettings(rules, refresh);
+  const panel = root.closest('[data-admin-remaining]');
+  /**
+   * 授权结束后收起敏感内容，并在独立页面重新验证。
+   */
+  function lockPanel() {
+    const verify = new URLSearchParams(location.search).get('verify');
+    rules.hidden = true;
+    if (panel) panel.hidden = true;
+    location.replace('/admin/unlock' + (verify ? '?verify=' + encodeURIComponent(verify) : ''));
+  }
+  if (panel) {
+    const deadline = Date.now() + Number(panel.dataset.adminRemaining);
+    setTimeout(lockPanel, Math.max(0, deadline - Date.now()));
+    addEventListener('pageshow', event => {
+      if (event.persisted) location.reload();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && Date.now() >= deadline) lockPanel();
+    });
+  }
   /** @param {string} text 独立于卡片的操作反馈。 */
   function feedback(text) {
     message.hidden = !text;
@@ -233,9 +261,8 @@ function initVerification(root) {
     try {
       const response = await fetch('/admin/verification/status', {cache: 'no-store', redirect: 'error'});
       if (response.status === 403) {
+        lockPanel();
         stop();
-        card.hidden = rules.hidden = true;
-        root.querySelector('[data-reunlock]').hidden = false;
         clearInterval(poll);
         return;
       }

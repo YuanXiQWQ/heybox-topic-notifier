@@ -23,7 +23,7 @@ export type AdminUser = {
 };
 
 /**
- * 将邀请码操作和用户管理组织为紧凑的设置卡片。
+ * 根据授权状态显示独立身份验证页或管理员面板。
  * @param {object} options 当前管理员、邀请码及已授权的账号列表。
  * @return {string} 管理面板 HTML。
  */
@@ -31,6 +31,7 @@ export function renderAdmin(
   options: {
     account: UserAccount;
     ownerHasTotp?: boolean;
+    adminExpiresAt?: number;
     totpDigits?: number;
     alert?: DetailAlert;
     verifyId?: string;
@@ -211,9 +212,49 @@ export function renderAdmin(
   const requested = /^[a-f0-9-]{36}$/.test(options.verifyId ?? "")
     ? options.verifyId!
     : "";
-  let body = `<div class="admin-panel"><section class="page-heading"><h1>${
-    e(m.adminPanel)
-  }</h1></section>${
+  if (!options.alert && options.ownerHasTotp) {
+    return renderLayout({
+      account: options.account,
+      csrfToken: options.csrfToken,
+      darkMode: options.settings.darkMode,
+      themeColor: options.settings.themeColor,
+      locale: options.settings.locale,
+      title: m.adminConfirmIdentity,
+      disableEasterEggs: true,
+      body: `<section class="admin-entry"><h1>${e(m.adminConfirmIdentity)}</h1>
+        ${
+        options.error
+          ? `<p role="alert" class="auth-error">${e(status)}</p>`
+          : ""
+      }
+        <form class="admin-card admin-entry-form" method="post" action="/admin/unlock${
+        requested ? "?verify=" + requested : ""
+      }">${csrf}${
+        field(
+          `${m.accountSecondFactorTotp} · ${m.accountTotpCode}`,
+          input(
+            "totpCode",
+            "",
+            "text",
+            `required autofocus inputmode="numeric" pattern="[0-9]{${
+              options.totpDigits ?? 6
+            }}" maxlength="${
+              options.totpDigits ?? 6
+            }" autocomplete="one-time-code"`,
+          ),
+        )
+      }<button type="submit">${icon("lock", "settings-label-icon")}${
+        e(m.adminConfirmIdentity)
+      }</button></form></section>`,
+    });
+  }
+  let body = `<div class="admin-panel"${
+    options.adminExpiresAt
+      ? ` data-admin-remaining="${
+        Math.max(0, options.adminExpiresAt - Date.now())
+      }"`
+      : ""
+  }><section class="page-heading"><h1>${e(m.adminPanel)}</h1></section>${
     status
       ? `<p role="${options.error ? "alert" : "status"}" class="${
         options.error ? "auth-error" : "inline-action-status"
@@ -225,31 +266,11 @@ export function renderAdmin(
       ? renderVerification(m, options.alert, csrf, requested)
       : `<section class="settings-group"><h2>${
         icon("lock", "settings-label-icon")
-      }${e(m.verificationTitle)}</h2>${
-        !options.ownerHasTotp
-          ? `<a class="button-link" href="/settings#account-two-step-heading">${
-            e(m.accountTotpBind)
-          }</a>`
-          : `<form class="admin-card admin-unlock" method="post" action="/admin/unlock${
-            requested ? "?verify=" + requested : ""
-          }">${csrf}${
-            field(
-              `${m.accountSecondFactorTotp} · ${m.accountTotpCode}`,
-              input(
-                "totpCode",
-                "",
-                "text",
-                `required inputmode="numeric" pattern="[0-9]{${
-                  options.totpDigits ?? 6
-                }}" maxlength="${
-                  options.totpDigits ?? 6
-                }" autocomplete="one-time-code"`,
-              ),
-            )
-          }<button type="submit">${icon("lock", "settings-label-icon")}${
-            e(m.adminConfirmIdentity)
-          }</button></form>`
-      }</section>`
+      }${
+        e(m.verificationTitle)
+      }</h2><a class="button-link" href="/settings#account-two-step-heading">${
+        e(m.accountTotpBind)
+      }</a></section>`
   }
   <section class="settings-group"><h2>${
     e(m.invitationCode)
