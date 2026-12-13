@@ -1,17 +1,17 @@
 /** @file 在独立出口读取小黑盒详情，限定请求目标并去重；不持有账号数据库或通知凭据。 */
 import type { TopicPost } from "../models.ts";
-import type { TopicSource } from "./topic_source.ts";
+import { maxCommentPages, type TopicSource } from "./topic_source.ts";
 import {
   requireTopicListPosts,
   requireTopicListRequest,
 } from "./heybox_list_protocol.ts";
 
-/** 仅接受帖子标识，禁止把中继变成任意 URL 代理。 */
+/** 只接受帖子标识和有界页码，禁止把中继变成任意 URL 代理。 */
 const postIdPattern = /^[a-zA-Z0-9_-]{1,128}$/;
 /** 单条详情的传输上限，避免异常响应耗尽内存。 */
 const maxResponseBytes = 1024 * 1024;
 /** 短期详情缓存合并同轮匹配、记录保存和不同账号的重复访问。 */
-const cacheMs = 120000;
+export const detailCacheMs = 120000;
 /** 进程内缓存上限；缓存失效不影响 Oracle 上的业务记录。 */
 const maxCacheEntries = 128;
 
@@ -73,12 +73,12 @@ function validPost(value: unknown, id: string): value is TopicPost {
 
 /**
  * 创建有界缓存和在途去重层，完整内容和明确删除状态短期复用，临时故障不缓存。
- * @param {(id: string) => Promise<TopicPost>} fetchPost 实际详情请求。
+ * @param {(id: string, page: number) => Promise<TopicPost>} fetchPost 实际详情请求。
  * @param {() => number} now 当前时间。
- * @return {(id: string) => Promise<TopicPost>} 按帖子去重的读取函数。
+ * @return {(id: string, page?: number) => Promise<TopicPost>} 按帖子和页码去重的读取函数。
  */
 export function cachedDetails(
-  fetchPost: (id: string) => Promise<TopicPost>,
+  fetchPost: (id: string, page: number) => Promise<TopicPost>,
   now: () => number,
 ) {
   const cached = new Map<string, { expires: number; post: TopicPost }>();
@@ -86,27 +86,32 @@ export function cachedDetails(
   /**
    * 读取缓存或复用同一帖的在途请求。
    * @param {string} id 帖子标识。
+   * @param {number} [page] 评论页码。
    * @return {Promise<TopicPost>} 独立拷贝的详情。
    */
-  return (id: string): Promise<TopicPost> => {
-    const hit = cached.get(id);
+  return (id: string, page = 1): Promise<TopicPost> => {
+    if (!Number.isInteger(page) || page < 1 || page > maxCommentPages) {
+      return Promise.reject(new Error("Invalid comment page"));
+    }
+    const key = id + ":" + page;
+    const hit = cached.get(key);
     if (hit && hit.expires > now()) {
       return Promise.resolve(structuredClone(hit.post));
     }
-    cached.delete(id);
-    let request = pending.get(id);
+    cached.delete(key);
+    let request = pending.get(key);
     if (!request) {
       if (pending.size >= 8) {
         return Promise.reject(new Error("Detail relay busy"));
       }
-      request = fetchPost(id).then((post) => {
+      request = fetchPost(id, page).then((post) => {
         if (post.detailsComplete || post.detailUnavailable === "deleted") {
           if (
             new TextEncoder().encode(JSON.stringify(post)).length >
               maxResponseBytes
           ) throw new Error("Detail limit exceeded");
-          cached.set(id, {
-            expires: now() + cacheMs,
+          cached.set(key, {
+            expires: now() + detailCacheMs,
             post: structuredClone(post),
           });
           while (cached.size > maxCacheEntries) {
@@ -114,8 +119,8 @@ export function cachedDetails(
           }
         }
         return post;
-      }).finally(() => pending.delete(id));
-      pending.set(id, request);
+      }).finally(() => pending.delete(key));
+      pending.set(key, request);
     }
     return request.then((post) => structuredClone(post));
   };
@@ -162,7 +167,7 @@ export function withDetailRelay(
   const requestTimes: number[] = [];
   let retryAt = 0;
   let failures = 0;
-  const read = cachedDetails(async (id) => {
+  const read = cachedDetails(async (id, page) => {
     if (now() < retryAt) throw new Error("Detail relay cooling down");
     const started = now();
     if (requestLimit !== undefined) {
@@ -194,7 +199,7 @@ export function withDetailRelay(
           "content-type": "application/json",
           authorization: `Bearer ${config.token}`,
         },
-        body: JSON.stringify({ id }),
+        body: JSON.stringify(page === 1 ? { id } : { id, page }),
       });
       if (!response.ok) {
         if (response.status === 410) {
@@ -319,15 +324,16 @@ export function withDetailRelay(
     /**
      * 补充完整详情；预算耗尽时返回排队时间，出口失败时保留原帖并标记未完成。
      * @param {TopicPost} post 列表帖子。
+     * @param {number} [page] 评论页码。
      * @return {Promise<TopicPost>} 完整详情或待重试的列表帖子。
      */
-    async getPostDetails(post: TopicPost): Promise<TopicPost> {
+    async getPostDetails(post: TopicPost, page = 1): Promise<TopicPost> {
       const original = { ...post };
       delete original.detailDeferredUntil;
       delete original.detailUnavailable;
       try {
         if (!postIdPattern.test(post.id)) throw new Error("Invalid post id");
-        const detail = await read(post.id);
+        const detail = await read(post.id, page);
         if (!detail.detailsComplete) {
           return {
             ...original,
@@ -385,7 +391,7 @@ export function createDetailRelayHandler(
     "SHA-256",
     encoder.encode(`Bearer ${options.token}`),
   );
-  const read = cachedDetails(async (id) => {
+  const read = cachedDetails(async (id, page) => {
     const post: TopicPost = {
       id,
       title: "",
@@ -396,7 +402,7 @@ export function createDetailRelayHandler(
       publishedAt: "",
       url: `https://www.xiaoheihe.cn/app/bbs/link/${id}`,
     };
-    return await options.source.getPostDetails!(post);
+    return await options.source.getPostDetails!(post, page);
   }, options.now ?? Date.now);
   /**
    * 在读取请求正文及访问上游前验证固定路由与独立密钥。
@@ -492,18 +498,22 @@ export function createDetailRelayHandler(
       }
     }
     let id: string;
+    let page = 1;
     try {
       const payload = JSON.parse(await readLimited(request.body, 1024));
       if (
         typeof payload.id !== "string" || !postIdPattern.test(payload.id) ||
-        Object.keys(payload).some((k) => k !== "id")
+        Object.keys(payload).some((k) => k !== "id" && k !== "page") ||
+        ("page" in payload && (!Number.isInteger(payload.page) ||
+          payload.page < 1 || payload.page > maxCommentPages))
       ) throw new Error("Invalid request");
       id = payload.id;
+      page = payload.page ?? 1;
     } catch {
       return new Response("Invalid request", { status: 400 });
     }
     try {
-      const post = await read(id);
+      const post = await read(id, page);
       if (post.id === id && post.detailUnavailable === "deleted") {
         return Response.json({ id, reason: "deleted" }, {
           status: 410,

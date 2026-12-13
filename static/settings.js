@@ -7389,6 +7389,13 @@ function initMatchingSettings() {
   if (!section || !advanced || !mode) return;
   if (!section.querySelector('[data-profile-toggle]')) initDropdown(section, 'matchings');
   initDropdown(advanced, 'advanceds');
+  const locations = section.querySelector('[data-matching-locations]');
+  // 和服务端保持一致，至少选择一个实际发送给模型的位置。
+  locations?.addEventListener('click', (event) => {
+    if (event.target instanceof HTMLInputElement && !locations.querySelector('input:checked')) {
+      event.preventDefault();
+    }
+  });
   const examples = section.querySelector('[data-counterexample-editor]');
   if (examples) initDropdown(examples, 'counterexamples');
   const provider = initMatchingPicker(section.querySelector('[data-matching-picker="matchingProvider"]'));

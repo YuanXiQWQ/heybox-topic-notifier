@@ -144,7 +144,8 @@ Deno.test("detail relay authenticates before upstream access and rejects arbitra
     const payload of [{ id: "http://localhost" }, {
       id: post.id,
       url: "https://evil.example",
-    }, { id: "x".repeat(2000) }]
+    }, { id: "x".repeat(2000) },
+      ...[0, 4, 2.5, "2", null].map((page) => ({ id: post.id, page }))]
   ) {
     assertEquals((await handler(request(payload))).status, 400);
   }

@@ -291,3 +291,18 @@ Deno.test("AI HTTP failures remain unknown usage and do not expose provider resp
   assertEquals(result.usageKnown, false);
   assertEquals(result.decision, undefined);
 });
+
+Deno.test("AI 只发送勾选的位置，旧评论开关兼容回复，未选字段不占字数", () => {
+  const post = { ...sample, title: "标题".repeat(200), commentReplies: ["甲", "乙"] };
+  const partial = normalizeMatchingSettings({
+    includeTitle: false, includeBody: false, includeReplies: true,
+    commentLimit: 32, replyLimit: 1, maxInputChars: 200,
+  });
+  assertEquals(JSON.parse(aiPostText(post, partial)), { replies: "甲" });
+  const legacy = normalizeMatchingSettings({ includeComments: true });
+  assertEquals(legacy.includeReplies, true);
+  assertEquals(legacy.includeTitle, true);
+  assertEquals(legacy.includeBody, true);
+  const none = normalizeMatchingSettings({ includeTitle: false, includeBody: false });
+  assertEquals(none.includeTitle, true);
+});

@@ -27,10 +27,10 @@ import { counterexamplePrompt } from "../../static/matching-counterexample-promp
 import { type MatchingSettings, normalizeMatchingSettings } from "./matching_settings.ts";
 import type { TopicSource } from "./topic_source.ts";
 
-/** 未变化列表帖子的详情检查间隔，内容不变时不重复调用 AI。 */
-const detailCheckMs = 6 * 3600000;
-/** 每轮 AI 工作时间预算；未处理帖子进入有界持久化队列。 */
-const aiRunBudgetMs = 40000;
+import { limitComments, matchScope, readMatchDetails, revisitDue } from "./match_details.ts";
+import { commentPageSize } from "./topic_source.ts";
+/** 每轮取数与 AI 工作时间预算；未处理帖子进入有界持久化队列。 */
+const matchingRunBudgetMs = 40000;
 /** 详情持续不可用十五分钟后提示账号，短暂重试不反复打扰。 */
 const sourceFailureNoticeMs = 15 * 60 * 1000;
 
@@ -156,6 +156,7 @@ export async function startMatchingRun(
   };
   const initialCount = runtime.cacheCount;
   const startedAt = now();
+  let latestDetail: TopicPost | undefined;
   const configs = new Map<string, string>();
   const resolvedProfiles = new Map<string, MatchingSettings>();
   /**
@@ -195,6 +196,7 @@ export async function startMatchingRun(
    */
   async function saveEntry(entry: MatchingEntry): Promise<void> {
     const previous = savedEntries.get(entry.key);
+    if (!entry.pendingPost) delete entry.commentProgress;
     await store.put(entry);
     if (!previous) runtime.cacheCount++;
     runtime.pendingCount += Number(Boolean(entry.pendingPost)) -
@@ -252,6 +254,14 @@ export async function startMatchingRun(
   }
 
   return {
+    /**
+     * 将本次判定使用的详情交给命中记录，避免重复取数和丢失后续页。
+     * @param {string} id 当前帖子编号。
+     * @return {TopicPost | undefined} 本次成功读取的帖子。
+     */
+    matchedDetail(id: string): TopicPost | undefined {
+      return latestDetail?.id === id ? latestDetail : undefined;
+    },
     /**
      * 通知持续的详情故障，并确认 AI 故障是否已随回退命中告知。
      * @param {boolean | undefined} fallbackSent 回退通知是否受理；undefined 表示没有回退命中。
@@ -332,6 +342,9 @@ export async function startMatchingRun(
       await renew();
       runtime = matchingRuntimeForDay(runtime, now());
       const settings = await resolveProfile(topic.profileId);
+      latestDetail = undefined;
+      const scope = matchScope(settings, rules);
+      post = limitComments(post, scope);
       const usage = usageForProfile(runtime, topic.profileId);
       let config = configs.get(topic.id);
       if (!config) {
@@ -350,6 +363,12 @@ export async function startMatchingRun(
           settings.prompt,
           ...(examples ? [examples] : []),
           settings.includeComments,
+          ...(!settings.includeTitle || !settings.includeBody ||
+              settings.includeReplies !== settings.includeComments
+            ? [settings.includeTitle, settings.includeBody, settings.includeReplies]
+            : []),
+          ...(scope.commentLimit !== commentPageSize || scope.replyLimit !== commentPageSize
+            ? [scope.commentLimit, scope.replyLimit] : []),
           settings.disableThinking,
           settings.maxInputChars,
           settings.maxOutputTokens,
@@ -409,6 +428,17 @@ export async function startMatchingRun(
         entry.retryAt = 0;
       }
       entry.expiresAt = entry.lastSeenAt + ttl;
+      const due = scope.revisit && revisitDue(
+        entry.detailCheckedAt ?? NaN, timestamp, settings.revisitMinutes,
+        entry.commentActivity, scope.comments ? post.commentActivity : undefined,
+      );
+      if (live && entry.insufficient && entry.attempts >= 3 && due &&
+        entry.detailCheckedAt !== undefined) {
+        entry.attempts = 0;
+        entry.retryAt = 0;
+        delete entry.insufficient;
+        entry.exhaustedFingerprint = entry.detailFingerprint;
+      }
       if (live && entry.insufficient && entry.attempts >= 3) {
         entry.retryAt = entry.expiresAt;
       }
@@ -420,8 +450,7 @@ export async function startMatchingRun(
       delete entry.detailUnavailable;
       if (
         same && live && entry.result !== undefined &&
-        (settings.mode === "rules" ||
-          timestamp - (entry.detailCheckedAt ?? 0) < detailCheckMs)
+        !due
       ) {
         runtime.hits++;
         if (activity) activity.hits++;
@@ -444,31 +473,36 @@ export async function startMatchingRun(
         entry.attempts = 0;
         entry.retryAt = 0;
       }
-      if (settings.mode === "rules") {
-        entry.result = await rulesMatcher.findMatch(post, rules) ?? null;
-        entry.evaluatedAt = timestamp;
-        await saveEntry(entry);
-        return entry.result
-          ? normalizeMatchResult(entry.result, settings.mode)
-          : undefined;
+      const rulesOnly = settings.mode === "rules";
+      if (rulesOnly) {
+        const hit = await rulesMatcher.findMatch(post, rules);
+        if (hit || !scope.details) {
+          entry.result = hit ?? null;
+          entry.evaluatedAt = timestamp;
+          delete entry.pendingPost;
+          await saveEntry(entry);
+          return hit ? normalizeMatchResult(hit, settings.mode) : undefined;
+        }
       }
-      const limited = JSON.parse(aiPostText(post, settings));
+      // 队列保存原帖的有界快照，不能让模型的字段选择抹去规则匹配和展示所需的内容。
+      const limited = JSON.parse(aiPostText(post, {
+        ...settings, includeTitle: true, includeBody: true,
+        includeComments: scope.comments, includeReplies: scope.comments,
+      }));
       entry.pendingPost = {
         ...post,
         title: limited.title,
         body: limited.body,
         excerpt: limited.excerpt,
-        comments: settings.includeComments ? [limited.comments] : [],
-        commentReplies: settings.includeComments ? [limited.replies] : [],
+        comments: limited.comments ? limited.comments.split("\n") : [],
+        commentReplies: limited.replies ? limited.replies.split("\n") : [],
         url: post.url.slice(0, 2048),
         id: post.id.slice(0, 200),
       };
       entry.result = undefined;
-      if (
-        now() - startedAt >= aiRunBudgetMs ||
-        usage.calls >= settings.dailyLimit
-      ) {
-        entry.retryAt = usage.calls >= settings.dailyLimit
+      const quotaReached = !rulesOnly && usage.calls >= settings.dailyLimit;
+      if (now() - startedAt >= matchingRunBudgetMs || quotaReached) {
+        entry.retryAt = quotaReached
           ? Date.parse(`${runtime.day}T00:00:00Z`) + matchingDayMs
           : now() + 60000;
         await saveEntry(entry);
@@ -477,7 +511,12 @@ export async function startMatchingRun(
       let detailed = post;
       let partial = false;
       try {
-        if (source.getPostDetails) detailed = await source.getPostDetails(post);
+        if (scope.details && source.getPostDetails) {
+          detailed = await readMatchDetails(
+            source, post, scope, entry, now,
+          );
+          latestDetail = detailed;
+        }
         if (detailed.detailUnavailable === "deleted") {
           entry.detailUnavailable = "deleted";
           entry.detailCheckedAt = now();
@@ -492,11 +531,21 @@ export async function startMatchingRun(
           return undefined;
         }
         if ((detailed.detailDeferredUntil ?? 0) > now()) {
+          if (rulesOnly) {
+            const hit = await rulesMatcher.findMatch(detailed, rules);
+            if (hit) {
+              entry.result = hit;
+              entry.evaluatedAt = now();
+              delete entry.pendingPost;
+              await saveEntry(entry);
+              return normalizeMatchResult(hit, settings.mode);
+            }
+          }
           entry.retryAt = detailed.detailDeferredUntil!;
           await saveEntry(entry);
           return undefined;
         }
-        if (detailed.detailsComplete === false) {
+        if (scope.details && detailed.detailsComplete === false) {
           const incident = source.verificationIncident?.();
           if (incident) entry.detailIncidentId = incident;
           // 校验失败沿用当前 catch 的错误反馈与清理路径。
@@ -511,30 +560,66 @@ export async function startMatchingRun(
           notified: false,
           startedAt: now(),
         };
-        detailed = { ...post, detailsComplete: false };
+        detailed = { ...detailed, detailsComplete: false };
         entry.detailAttempts = Math.min((entry.detailAttempts ?? 0) + 1, 3);
         entry.retryAt = now() + 300000 * entry.detailAttempts;
         runtime.lastError = "帖子详情获取失败，已保留待处理记录。";
       }
       if (!partial) {
         entry.detailAttempts = 0;
-        sourceSucceededThisRun = true;
+        if (scope.details && source.getPostDetails) sourceSucceededThisRun = true;
       }
       // 兼容共用详情失败计数的缓存；未得到信息不足结果的旧计数不消耗模型重试次数。
       if (!entry.insufficient) entry.attempts = 0;
-      if (!partial) entry.detailCheckedAt = now();
-      const detailedHash = await matchingHash(
-        settings.mode === "hybrid"
-          ? [
-            aiPostText(detailed, settings),
-            detailed.title,
-            detailed.body,
-            detailed.excerpt,
-            detailed.comments,
-            detailed.commentReplies,
-          ]
-          : aiPostText(detailed, settings),
-      );
+      if (!partial) {
+        entry.detailCheckedAt = now();
+        entry.commentActivity = post.commentActivity ?? entry.commentActivity;
+      }
+      if (rulesOnly) {
+        const hit = await rulesMatcher.findMatch(detailed, rules);
+        if (hit || !partial) {
+          entry.result = hit ?? null;
+          entry.evaluatedAt = now();
+          entry.retryAt = 0;
+          delete entry.pendingPost;
+        }
+        await saveEntry(entry);
+        return hit ? normalizeMatchResult(hit, settings.mode) : undefined;
+      }
+      const modelInput = aiPostText(detailed, settings);
+      if (!Object.values(JSON.parse(modelInput)).some((value) =>
+        typeof value === "string" && value.trim()
+      )) {
+        if (!partial) {
+          entry.result = null;
+          entry.evaluatedAt = now();
+          delete entry.pendingPost;
+        }
+        await saveEntry(entry);
+        return undefined;
+      }
+      const ruleMatch = settings.mode === "hybrid"
+        ? await rulesMatcher.findMatch(detailed, rules)
+        : undefined;
+      if (settings.mode === "hybrid" && !ruleMatch) {
+        if (!partial) {
+          entry.result = null;
+          entry.evaluatedAt = now();
+          delete entry.detailFingerprint;
+          delete entry.pendingPost;
+        }
+        await saveEntry(entry);
+        return undefined;
+      }
+      const detailedHash = await matchingHash(modelInput);
+      if (same && live && !partial && entry.exhaustedFingerprint === detailedHash) {
+        entry.insufficient = true;
+        entry.attempts = 3;
+        entry.retryAt = entry.expiresAt;
+        await saveEntry(entry);
+        return undefined;
+      }
+      if (!partial) delete entry.exhaustedFingerprint;
       if (partial && entry.partialFingerprint === detailedHash) {
         await saveEntry(entry);
         return undefined;
@@ -553,20 +638,6 @@ export async function startMatchingRun(
           : undefined;
       }
       entry.detailFingerprint = detailedHash;
-      const ruleMatch = settings.mode === "hybrid"
-        ? await rulesMatcher.findMatch(detailed, rules)
-        : undefined;
-      if (settings.mode === "hybrid" && !ruleMatch) {
-        if (partial) {
-          await saveEntry(entry);
-          return undefined;
-        }
-        entry.result = null;
-        entry.evaluatedAt = now();
-        delete entry.pendingPost;
-        await saveEntry(entry);
-        return undefined;
-      }
       try {
         aiEndpoint(settings.apiUrl);
         if (!settings.apiKey || !settings.model || !settings.prompt) {

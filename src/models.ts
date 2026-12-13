@@ -107,6 +107,8 @@ export type AppSettings = {
  * 小黑盒话题帖子。
  */
 export type TopicPost = {
+  /** 话题列表提供的评论数量和最近回复时间，用于识别需要重新检查的帖子。 */
+  commentActivity?: string;
   /** 详情请求是否取得完整正文；失败时禁止把信息缺失作为 AI 未命中缓存。 */
   detailsComplete?: boolean;
   /** 上游明确确认内容已删除；不将验证码、空响应或网络故障视为删除。 */

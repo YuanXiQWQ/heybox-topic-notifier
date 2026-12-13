@@ -12,6 +12,8 @@ export type MatchingEntry = {
   expiresAt: number;
   evaluatedAt?: number;
   detailCheckedAt?: number;
+  /** 上次成功检查详情时观察到的评论活动，独立于退避与 AI 输入指纹。 */
+  commentActivity?: string;
   /** 明确删除的帖子退出详情重试，内容或配置变化、缓存过期后重新核对。 */
   detailUnavailable?: "deleted";
   detailFingerprint?: string;
@@ -19,6 +21,10 @@ export type MatchingEntry = {
   /** 模型正常返回信息不足；保持待判断，达到三次后等待内容、配置变化或过期。 */
   insufficient?: boolean;
   pendingPost?: TopicPost;
+  /** 分页遇到请求预算限制时短期保留已取得的内容。 */
+  commentProgress?: { post: TopicPost; nextPage: number; startedAt: number };
+  /** 三次信息不足时的输入指纹，详情暂时受限时仍可复用。 */
+  exhaustedFingerprint?: string;
   /** 详情获取失败次数，与模型的信息不足次数独立，最多退避十五分钟。 */
   detailAttempts?: number;
   /** 本次详情退避关联的验证故障，仅用于恢复对应的待查帖子。 */

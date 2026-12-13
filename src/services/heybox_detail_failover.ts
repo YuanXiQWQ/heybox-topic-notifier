@@ -95,9 +95,10 @@ export function withOrderedDetailFailover(
   /**
    * 顺序尝试当前可用出口，冷却期结束后的真实请求同时承担恢复探测。
    * @param {string} id 帖子编号。
+   * @param {number} page 评论页码。
    * @return {Promise<TopicPost>} 完整详情、明确删除、预算排队或仍需重试的状态。
    */
-  async function readUncached(id: string): Promise<TopicPost> {
+  async function readUncached(id: string, page: number): Promise<TopicPost> {
     const post: TopicPost = {
       id,
       title: "",
@@ -127,7 +128,7 @@ export function withOrderedDetailFailover(
       requestTimes.push(started);
       route.challenged = false;
       try {
-        const result = await route.source.getPostDetails!({ ...post });
+        const result = await route.source.getPostDetails!({ ...post }, page);
         if (result.id !== id) throw new Error("Mismatched detail post");
         if (
           result.detailsComplete === true ||
@@ -139,6 +140,9 @@ export function withOrderedDetailFailover(
           console.info(JSON.stringify({
             event: "heybox_detail_attempt",
             route: route.name,
+            page,
+            comments: result.comments.length,
+            replies: result.commentReplies.length,
             outcome: result.detailUnavailable === "deleted"
               ? "deleted"
               : "success",
@@ -161,6 +165,7 @@ export function withOrderedDetailFailover(
           console.info(JSON.stringify({
             event: "heybox_detail_attempt",
             route: route.name,
+            page,
             outcome: "post_unavailable",
             elapsedMs: now() - started,
           }));
@@ -178,6 +183,7 @@ export function withOrderedDetailFailover(
       console.warn(JSON.stringify({
         event: "heybox_detail_attempt",
         route: route.name,
+        page,
         outcome: "unavailable",
         elapsedMs: now() - started,
         retryAt: new Date(route.retryAt).toISOString(),
@@ -190,10 +196,11 @@ export function withOrderedDetailFailover(
   /**
    * 串行执行不同帖子，保证冷却恢复时只有一个探测请求；相同帖子复用在途结果。
    * @param {string} id 帖子编号。
+   * @param {number} page 评论页码。
    * @return {Promise<TopicPost>} 缓存或真实详情。
    */
-  const read = cachedDetails((id: string): Promise<TopicPost> => {
-    const request = queue.then(() => readUncached(id));
+  const read = cachedDetails((id: string, page: number): Promise<TopicPost> => {
+    const request = queue.then(() => readUncached(id, page));
     queue = request.then(() => {}, () => {});
     return request;
   }, now);
@@ -237,9 +244,10 @@ export function withOrderedDetailFailover(
     /**
      * 合并完整详情与原始列表内容，失败保留摘要，排队不冒充上游故障。
      * @param {TopicPost} post 原始列表帖子。
+     * @param {number} [page] 评论页码。
      * @return {Promise<TopicPost>} 实际详情或明确的等待状态。
      */
-    async getPostDetails(post: TopicPost): Promise<TopicPost> {
+    async getPostDetails(post: TopicPost, page = 1): Promise<TopicPost> {
       const original = { ...post };
       delete original.detailDeferredUntil;
       delete original.detailUnavailable;
@@ -247,7 +255,7 @@ export function withOrderedDetailFailover(
         if (!/^[a-zA-Z0-9_-]{1,128}$/.test(post.id)) {
           throw new Error("Invalid post id");
         }
-        const detail = await read(post.id);
+        const detail = await read(post.id, page);
         if (detail.detailsComplete === true) {
           return {
             ...original,

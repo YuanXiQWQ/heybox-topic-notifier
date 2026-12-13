@@ -453,6 +453,7 @@ export function createTursoStorage(
             : "";
           const result = await execute({
             sql: `SELECT json_extract(value_json, '$.post.id') AS post_id,
+              json_extract(value_json, '$.post.commentActivity') AS comment_activity,
               MAX(json_extract(value_json, '$.detailRefreshedAt'))
                 AS detail_refreshed_at
             FROM matches
@@ -464,6 +465,7 @@ export function createTursoStorage(
             const postId = stringValue(row.post_id);
             return postId
               ? [{
+                ...(row.comment_activity ? { commentActivity: stringValue(row.comment_activity) } : {}),
                 detailRefreshedAt: stringValue(row.detail_refreshed_at),
                 postId,
               }]

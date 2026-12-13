@@ -38,7 +38,7 @@ location 填写主要判断依据所在的输入字段，不能选择空字段�
 zsbd、字数补丁是为了满足发帖字数要求填写的占位正文，不能据此认定没有求助内容。标题本身也是有效原帖内容：明确询问“这个该咋过去”“这关怎么过”等通过方法时，应结合分类标准判断，不能仅因为正文是占位文字就把明确的提问当作模糊标题。不要推测未提供的图片内容。`;
 
 /**
- * 按总字符预算截取实际送给模型的字段，正文优先于评论。
+ * 仅截取选定位置，按标题、正文、评论和回复的顺序分配字符预算。
  * @param {TopicPost} post 帖子。
  * @param {MatchingSettings} settings 匹配设置。
  * @return {string} 有界的模型输入 JSON。
@@ -60,15 +60,19 @@ export function aiPostText(
     return value;
   }
   return JSON.stringify({
-    ...(post.detailsComplete === false ? { detailsComplete: false } : {}),
-    title: take(post.title),
-    body: take(post.body || post.excerpt),
-    excerpt: post.body && post.excerpt !== post.body ? take(post.excerpt) : "",
+    ...(post.detailsComplete === false &&
+        (settings.includeBody || settings.includeComments || settings.includeReplies)
+      ? { detailsComplete: false } : {}),
+    ...(settings.includeTitle ? { title: take(post.title) } : {}),
+    ...(settings.includeBody ? {
+      body: take(post.body || post.excerpt),
+      excerpt: post.body && post.excerpt !== post.body ? take(post.excerpt) : "",
+    } : {}),
     ...(settings.includeComments
-      ? {
-        comments: take(post.comments.join("\n")),
-        replies: take(post.commentReplies.join("\n")),
-      }
+      ? { comments: take(post.comments.slice(0, settings.commentLimit).join("\n")) }
+      : {}),
+    ...(settings.includeReplies
+      ? { replies: take(post.commentReplies.slice(0, settings.replyLimit).join("\n")) }
       : {}),
   });
 }

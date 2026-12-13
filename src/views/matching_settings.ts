@@ -1,7 +1,9 @@
 /** @file 在帖子设置内渲染匹配、反例和高级配置抽屉，复用统一表单及密钥控件。 */
 import { getMessages } from "../locales/index.ts";
 import type { AppSettings } from "../models.ts";
+import { commentPageSize, maxCommentPages } from "../services/topic_source.ts";
 import { normalizeMatchingSettings } from "../services/matching_settings.ts";
+import { matchScope } from "../services/match_details.ts";
 import { matchingRuntimeForDay } from "../services/matching_engine.ts";
 import type { MatchingRuntime } from "../storage/matching_types.ts";
 import {
@@ -137,6 +139,11 @@ export function renderMatchingSection(
 ): string {
   const m = getMessages(app.locale);
   const s = normalizeMatchingSettings(app.matching);
+  const scope = matchScope(s, [
+    ...app.commonKeywordRules,
+    ...app.topics.filter((t) => !t.profileId || t.profileId === "default")
+      .flatMap((t) => t.keywordRules),
+  ]);
   const ai = `data-matching-ai-field ${s.mode === "rules" ? "hidden" : ""}`;
   const modes = {
     rules: m.matchingRules,
@@ -230,12 +237,50 @@ export function renderMatchingSection(
       "edit",
     ) +
     row(
-      m.matchingComments,
-      `<label class="switch-control"><input type="checkbox" name="matchingIncludeComments" aria-label="${
-        e(m.matchingComments)
-      }" ${s.includeComments ? "checked" : ""}></label>`,
+      m.matchLocationHeader,
+      `<input type="hidden" name="matchingLocations" value="1">
+      <div class="settings-radio-options" role="group" aria-label="${e(m.matchLocationHeader)}" data-matching-locations>${
+        ([
+          ["Title", m.matchTitle, s.includeTitle],
+          ["Body", m.matchBody, s.includeBody],
+          ["Comments", m.matchComments, s.includeComments],
+          ["Replies", m.matchReplies, s.includeReplies],
+        ] as const).map(([field, label, checked]) =>
+          `<label><input type="checkbox" name="matchingInclude${field}" ${checked ? "checked" : ""}>${e(label)}</label>`
+        ).join("")
+      }</div>`,
       ai,
       "topic",
+    ) +
+    row(
+      m.matchingCommentLimit,
+      `<input type="number" name="matchingCommentLimit" aria-label="${
+        e(m.matchingCommentLimit)
+      }" min="1" max="${commentPageSize * maxCommentPages}" step="1" value="${s.commentLimit}">`,
+      scope.primary ? "" : "hidden",
+    ) +
+    row(
+      m.matchingReplyLimit,
+      `<input type="number" name="matchingReplyLimit" aria-label="${
+        e(m.matchingReplyLimit)
+      }" min="1" max="${commentPageSize * maxCommentPages}" step="1" value="${s.replyLimit}">`,
+      scope.replies ? "" : "hidden",
+    ) +
+    row(
+      m.matchingRevisitEnabled,
+      `<label class="switch-control"><input type="checkbox" name="matchingRevisitEnabled" aria-label="${
+        e(m.matchingRevisitEnabled)
+      }" ${s.revisitEnabled ? "checked" : ""}></label>`,
+      scope.details ? "" : "hidden",
+      "refresh",
+    ) +
+    row(
+      m.matchingRevisitMinutes,
+      `<input type="number" name="matchingRevisitMinutes" aria-label="${
+        e(m.matchingRevisitMinutes)
+      }" min="5" max="10080" step="1" value="${s.revisitMinutes}">`,
+      scope.revisit ? "" : "hidden",
+      "timer",
     ) +
     row(
       m.matchingThinking,

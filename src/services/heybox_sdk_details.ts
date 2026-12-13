@@ -72,11 +72,13 @@ export function createHostedSdkDetails(options: SdkDetailsOptions) {
    * 使用固定状态取数，官方回执仅确认原挑战，不刷新或替换匿名身份。
    * @param {TopicPost} post 待补全帖子。
    * @param {SdkCaptchaReceipt} [receipt] 当前挑战的官方回执，省略时遵守普通详情冷却。
+   * @param {number} [page] 评论页码。
    * @return {Promise<TopicPost>} 完整详情或可重试的未完成标记。
    */
   async function read(
     post: TopicPost,
     receipt?: SdkCaptchaReceipt,
+    page = 1,
   ): Promise<TopicPost> {
     if (
       persistenceFailed ||
@@ -146,7 +148,7 @@ export function createHostedSdkDetails(options: SdkDetailsOptions) {
           });
         },
       });
-      const result = await source.getPostDetails!(post);
+      const result = await source.getPostDetails!(post, page);
       const success = result.detailsComplete === true ||
         result.detailUnavailable === "deleted";
       if (
@@ -224,16 +226,17 @@ export function createHostedSdkDetails(options: SdkDetailsOptions) {
     /**
      * 合并到固定身份的串行队列，超出上限时不访问上游。
      * @param {TopicPost} post 原列表帖子。
+     * @param {number} [page] 评论页码。
      * @return {Promise<TopicPost>} 已校验的完整详情或未完成结果。
      */
-    getPostDetails(post: TopicPost): Promise<TopicPost> {
+    getPostDetails(post: TopicPost, page = 1): Promise<TopicPost> {
       if (
         !/^[a-zA-Z0-9_-]{1,128}$/.test(post.id) ||
         pending >= maximumPendingRequests
       ) return Promise.resolve(unavailable(post));
       pending++;
       const snapshot = structuredClone(post);
-      const request = queue.then(() => read(snapshot)).finally(() => pending--);
+      const request = queue.then(() => read(snapshot, undefined, page)).finally(() => pending--);
       queue = request.then(() => {}, () => {});
       return request;
     },

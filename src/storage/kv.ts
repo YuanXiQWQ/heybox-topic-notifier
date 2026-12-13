@@ -1705,11 +1705,16 @@ function matchedPostIndexFromRecords(
       continue;
     }
 
+    const previous = entries.get(postId);
+    const detailRefreshedAt = laterIsoTimestamp(
+      previous?.detailRefreshedAt,
+      record.detailRefreshedAt,
+    );
+    const commentActivity = detailRefreshedAt === record.detailRefreshedAt
+      ? record.post.commentActivity : previous?.commentActivity;
     entries.set(postId, {
-      detailRefreshedAt: laterIsoTimestamp(
-        entries.get(postId)?.detailRefreshedAt,
-        record.detailRefreshedAt,
-      ),
+      detailRefreshedAt,
+      ...(commentActivity ? { commentActivity } : {}),
       postId,
     });
   }

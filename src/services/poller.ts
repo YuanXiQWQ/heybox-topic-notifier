@@ -8,6 +8,7 @@ import type { AppSettings, MatchRecord, MatchResult } from "../models.ts";
 import type { MatchedPostIndexEntry, Storage } from "../storage/types.ts";
 import type { createMatcher } from "./matcher.ts";
 import type { createNotifier } from "./notifier.ts";
+import { limitComments, matchScope, readMatchDetails, revisitDue } from "./match_details.ts";
 import type { TopicSource } from "./topic_source.ts";
 import { startMatchingRun } from "./matching_engine.ts";
 import { matchingForProfile } from "./matching_profiles.ts";
@@ -26,11 +27,6 @@ type PollStorage = Pick<
   | "userId"
   | "notificationOutbox"
 >;
-
-/**
- * 已命中帖子的详情刷新间隔。
- */
-export const postDetailRefreshIntervalMs = 6 * 60 * 60 * 1000;
 
 /** 支持按账号选择应用通知设备的通知器契约。 */
 type PollNotifier = {
@@ -194,14 +190,21 @@ export function createPoller(
             ...topic.keywordRules,
           ];
 
+          const profile = matchingForProfile(settings, topic.profileId);
+          const scope = matchScope(profile, keywordRules);
+
           for (const post of posts) {
             const matchedPost = matchedPostIndex.get(post.id);
 
             if (matchedPost) {
               if (
-                shouldRefreshPostDetails(matchedPost.detailRefreshedAt, runAt)
+                !matchedPost.detailRefreshedAt || (scope.revisit && revisitDue(
+                  Date.parse(matchedPost.detailRefreshedAt ?? ""), Date.parse(runAt),
+                  profile.revisitMinutes, matchedPost.commentActivity,
+                  scope.comments ? post.commentActivity : undefined,
+                ))
               ) {
-                const refreshedPost = await resolvePostDetails(source, post);
+                const refreshedPost = await readMatchDetails(source, post, scope);
                 if (
                   refreshedPost.detailsComplete === false &&
                   refreshedPost.detailUnavailable !== "deleted"
@@ -213,18 +216,25 @@ export function createPoller(
                   runAt,
                 );
                 matchedPost.detailRefreshedAt = runAt;
+                matchedPost.commentActivity = post.commentActivity;
               }
               continue;
             }
 
-            const match = cached
+            let details: MatchRecord["post"] | undefined;
+            let match = cached
               ? await cached.findMatch(post, topic, keywordRules)
-              : await matching.findMatch(post, keywordRules);
+              : await matching.findMatch(limitComments(post, scope), keywordRules);
+            if (!cached && !match && scope.details && source.getPostDetails) {
+              details = await readMatchDetails(source, post, scope);
+              match = await matching.findMatch(details, keywordRules);
+            }
             if (!match || matchedPostIds.has(post.id)) {
               continue;
             }
 
-            const detailedPost = await resolvePostDetails(source, post);
+            const detailedPost = details ?? cached?.matchedDetail(post.id) ??
+              await readMatchDetails(source, post, scope);
             if (detailedPost.detailUnavailable === "deleted") continue;
             const result: MatchResult = match;
             const record: MatchRecord = {
@@ -245,6 +255,7 @@ export function createPoller(
             matchedPostIds.add(record.post.id);
             matchedPostIndex.set(record.post.id, {
               detailRefreshedAt: record.detailRefreshedAt,
+              commentActivity: post.commentActivity,
               postId: record.post.id,
             });
           }
@@ -339,32 +350,6 @@ async function notifyMatchedRecords(
     }
   }
   return result.sent;
-}
-
-async function resolvePostDetails(
-  source: TopicSource,
-  post: MatchRecord["post"],
-) {
-  return source.getPostDetails ? await source.getPostDetails(post) : post;
-}
-
-/**
- * 判断已命中帖子的详情是否需要重新抓取。
- *
- * @param detailRefreshedAt 上次详情刷新时间。
- * @param now 本次轮询时间。
- * @return 超过刷新间隔或从未刷新时返回 true。
- */
-function shouldRefreshPostDetails(
-  detailRefreshedAt: string | undefined,
-  now: string,
-): boolean {
-  const refreshedTime = Date.parse(detailRefreshedAt ?? "");
-  if (!Number.isFinite(refreshedTime)) {
-    return true;
-  }
-
-  return Date.parse(now) - refreshedTime >= postDetailRefreshIntervalMs;
 }
 
 /**

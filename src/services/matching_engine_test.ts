@@ -1898,3 +1898,200 @@ Deno.test("topics use their own model, prompt, daily budget and cache after reas
     f.close();
   }
 });
+
+Deno.test("纯规则按需读取详情，评论变化和到期间隔都能复查，离开列表不主动扫描", async () => {
+  const f = await fixture();
+  try {
+    Object.assign(f.app.matching!, { mode: "rules", revisitMinutes: 10 });
+    let reads = 0;
+    f.source.getPostDetails = (p) => {
+      reads++;
+      return Promise.resolve({
+        ...p, detailsComplete: true, body: "完整正文求助",
+        commentReplies: reads >= 4 ? ["回复求助"] : [],
+      });
+    };
+    f.app.commonKeywordRules[0].locations = ["title"];
+    assertEquals(await f.run(), [undefined]);
+    assertEquals(reads, 0);
+    f.app.commonKeywordRules[0].locations = ["body"];
+    assertEquals((await f.run())[0], { kind: "keyword", keyword: "求助", location: "body" });
+    const sample = { ...post("discussion"), commentActivity: "0/" };
+    f.app.commonKeywordRules[0].locations = ["replies"];
+    await f.run([sample]);
+    sample.commentActivity = "1/";
+    f.advance(119999);
+    await f.run([sample]);
+    assertEquals(reads, 2);
+    f.advance(1);
+    await f.run([sample]);
+    assertEquals(reads, 3);
+    f.advance(600000);
+    assertEquals(await f.run([]), []);
+    assertEquals(reads, 3);
+    assertEquals((await f.run([sample]))[0], {
+      kind: "keyword", keyword: "求助", location: "replies",
+    });
+    assertEquals(reads, 4);
+    assertEquals(f.calls(), 0);
+  } finally {
+    f.close();
+  }
+});
+
+Deno.test("分页经中继和共享预算按页排队，离开列表后补查并严格限制评论数量", async () => {
+  const f = await fixture();
+  try {
+    Object.assign(f.app.matching!, { mode: "rules", commentLimit: 21 });
+    f.app.commonKeywordRules[0].locations = ["comments"];
+    const pages: number[] = [];
+    const upstream = createHeyboxTopicSource({
+      now: () => new Date(f.now()),
+      fetchFn: (input) => {
+        const url = new URL(String(input));
+        const page = Number(url.searchParams.get("page"));
+        pages.push(page);
+        const comments = page === 1
+          ? Array.from({ length: 20 }, (_, i) => "一楼" + i)
+          : ["继续讨论", "求助"];
+        return Promise.resolve(Response.json({
+          status: "ok",
+          result: {
+            link: { linkid: "p1", title: "标题", text: "正文" },
+            comments: comments.map((text) => ({ comment: [{ text }] })),
+          },
+        }));
+      },
+    });
+    const token = "test-only-detail-relay-token-00000000";
+    const handler = createDetailRelayHandler({ token, source: upstream, now: f.now });
+    const relay = withDetailRelay(upstream, {
+      token, url: "https://relay.example/v1/details", now: f.now,
+      fetchFn: (url, init) => handler(new Request(url, init)),
+    });
+    f.source.getPostDetails = withDetailFailover(relay, undefined, {
+      requestsPerMinute: 1, now: f.now,
+    }).getPostDetails;
+    await f.run();
+    assertEquals(pages, [1]);
+    assertEquals((await f.store.runtime())?.pendingCount, 1);
+    assertEquals((await f.store.runtime())?.sourceFailure, undefined);
+    f.advance(300000);
+    assertEquals(await f.run([]), [undefined]);
+    assertEquals(pages, [1, 2]);
+    assertEquals((await f.store.runtime())?.pendingCount, 0);
+    f.advance(60000);
+    f.app.matching!.commentLimit = 22;
+    assertEquals((await f.run())[0], {
+      kind: "keyword", keyword: "求助", location: "comments",
+    });
+    assertEquals(pages, [1, 2, 1]);
+  } finally {
+    f.close();
+  }
+});
+
+Deno.test("AI 只看回复时跳过空内容，回访相同回复不再收费，改变后重新判定", async () => {
+  const f = await fixture();
+  try {
+    Object.assign(f.app.matching!, {
+      includeTitle: false, includeBody: false, includeReplies: true, revisitMinutes: 5,
+    });
+    let replies: string[] = [];
+    f.source.getPostDetails = (p) => Promise.resolve({
+      ...p, commentReplies: replies, detailsComplete: true,
+    });
+    await f.run();
+    assertEquals(f.calls(), 0);
+    replies = ["内容"];
+    f.advance(300000);
+    await f.run();
+    assertEquals(f.calls(), 1);
+    f.advance(300000);
+    await f.run();
+    assertEquals(f.calls(), 1);
+    replies = ["有变化"];
+    f.advance(300000);
+    await f.run();
+    assertEquals(f.calls(), 2);
+  } finally {
+    f.close();
+  }
+});
+
+Deno.test("仅按标题判定时，来自中继的列表未补正文也不触发详情故障", async () => {
+  const f = await fixture();
+  try {
+    f.app.matching!.includeBody = false;
+    let reads = 0;
+    f.source.getPostDetails = (p) => {
+      reads++;
+      return Promise.resolve({ ...p, detailsComplete: false });
+    };
+    const item = { ...post(), detailsComplete: false };
+    await f.run([item]);
+    f.advance(7 * 3600000);
+    await f.run([item]);
+    assertEquals(f.calls(), 1);
+    assertEquals(reads, 0);
+    assertEquals((await f.store.runtime())?.sourceFailure, undefined);
+    assertEquals((await f.store.runtime())?.pendingCount, 0);
+  } finally {
+    f.close();
+  }
+});
+
+Deno.test("关闭回访阻止定时和评论变化触发的复查，保留首次取数失败重试", async () => {
+  const f = await fixture();
+  try {
+    Object.assign(f.app.matching!, {
+      mode: "rules", revisitEnabled: false, revisitMinutes: 5,
+    });
+    f.app.commonKeywordRules[0].locations = ["comments"];
+    let reads = 0;
+    f.source.getPostDetails = (p) => {
+      reads++;
+      return Promise.resolve({ ...p, detailsComplete: reads !== 1, comments: reads > 2 ? ["求助"] : [] });
+    };
+    const item = { ...post(), commentActivity: "0/" };
+    await f.run([item]);
+    f.advance(300000);
+    await f.run([]);
+    assertEquals(reads, 2);
+    item.commentActivity = "1/";
+    f.advance(3600000);
+    assertEquals(await f.run([item]), [undefined]);
+    assertEquals(reads, 2);
+    f.app.matching!.revisitEnabled = true;
+    assertEquals((await f.run([item]))[0], { kind: "keyword", keyword: "求助", location: "comments" });
+    assertEquals(reads, 3);
+  } finally {
+    f.close();
+  }
+});
+
+Deno.test("主评论仅看一条时仍可排队继续获取第二页回复", async () => {
+  const f = await fixture();
+  try {
+    Object.assign(f.app.matching!, { mode: "rules", commentLimit: 1, replyLimit: 21 });
+    f.app.commonKeywordRules[0].locations = ["comments", "replies"];
+    const pages: number[] = [];
+    f.source.getPostDetails = (p, page = 1) => {
+      pages.push(page);
+      if (pages.length === 2) return Promise.resolve({
+        ...p, detailsComplete: false, detailDeferredUntil: f.now() + 60000,
+      });
+      return Promise.resolve({
+        ...p, detailsComplete: true,
+        comments: Array.from({ length: 20 }, (_, i) => i === 1 ? "求助" : "评论" + i),
+        commentReplies: page === 1 ? Array(20).fill("回复") : ["求助"],
+      });
+    };
+    assertEquals(await f.run(), [undefined]);
+    f.advance(300000);
+    assertEquals((await f.run([]))[0], { kind: "keyword", keyword: "求助", location: "replies" });
+    assertEquals(pages, [1, 2, 2]);
+  } finally {
+    f.close();
+  }
+});

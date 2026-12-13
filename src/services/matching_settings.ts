@@ -1,4 +1,5 @@
 /** @file 定义匹配模式、AI 调用限制和缓存设置的默认值与规范化规则。 */
+import { commentPageSize, maxCommentPages } from "./topic_source.ts";
 import type { TopicPost } from "../models.ts";
 import {
   type AiProvider,
@@ -35,7 +36,14 @@ export type MatchingSettings = {
   model: string;
   prompt: string;
   counterexamples: MatchingCounterexample[];
+  includeTitle: boolean;
+  includeBody: boolean;
   includeComments: boolean;
+  includeReplies: boolean;
+  commentLimit: number;
+  replyLimit: number;
+  revisitEnabled: boolean;
+  revisitMinutes: number;
   disableThinking: boolean;
   dailyLimit: number;
   maxInputChars: number;
@@ -54,7 +62,14 @@ export const defaultMatchingSettings: MatchingSettings = {
   model: "",
   prompt:
     "判断帖子作者是否正在寻求游戏方面的帮助，包括关卡、操作、安装、报错或故障。经验分享、攻略教学、闲聊、引用他人的问题以及明确已解决的问题不算求助。仅有模糊标题且缺少上下文时返回信息不足。",
+  includeTitle: true,
+  includeBody: true,
   includeComments: false,
+  includeReplies: false,
+  commentLimit: commentPageSize,
+  replyLimit: commentPageSize,
+  revisitEnabled: true,
+  revisitMinutes: 360,
   counterexamples: [],
   disableThinking: true,
   dailyLimit: 500,
@@ -75,6 +90,14 @@ export function normalizeMatchingSettings(
 ): MatchingSettings {
   const settings = { ...defaultMatchingSettings, ...value };
   const provider = normalizeAiProvider(settings.provider);
+  // 仅有 includeComments 的配置同时控制评论和回复。
+  const includeComments = settings.includeComments === true;
+  const includeReplies = (value?.includeReplies ?? includeComments) === true;
+  // 只有一个数量上限的配置同时限制主评论与回复。
+  const commentLimit = boundedNumber(settings.commentLimit, 1, commentPageSize * maxCommentPages, commentPageSize);
+  const includeBody = settings.includeBody !== false;
+  const includeTitle = settings.includeTitle !== false ||
+    !(includeBody || includeComments || includeReplies);
   return {
     provider,
     mode: settings.mode === "ai" || settings.mode === "hybrid"
@@ -87,7 +110,14 @@ export function normalizeMatchingSettings(
     model: String(settings.model ?? "").trim().slice(0, 200),
     prompt: String(settings.prompt ?? "").trim().slice(0, 6000),
     counterexamples: normalizeCounterexamples(settings.counterexamples),
-    includeComments: settings.includeComments === true,
+    includeTitle,
+    includeBody,
+    includeComments,
+    includeReplies,
+    commentLimit,
+    replyLimit: boundedNumber(value?.replyLimit ?? commentLimit, 1, commentPageSize * maxCommentPages, commentLimit),
+    revisitEnabled: settings.revisitEnabled !== false,
+    revisitMinutes: boundedNumber(settings.revisitMinutes, 5, 10080, 360),
     disableThinking: settings.disableThinking === true,
     dailyLimit: boundedNumber(settings.dailyLimit, 1, 10000, 500),
     maxInputChars: boundedNumber(settings.maxInputChars, 200, 8000, 3000),
