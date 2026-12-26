@@ -374,7 +374,7 @@ export function renderAdmin(
         : ""
     }</section>`;
   }
-  body += '</div><script src="/static/admin.js" defer></script>';
+  body += '</div><script src="/static/admin.js?v=20261226-verify" defer></script>';
   return renderLayout({
     account: options.account,
     body,

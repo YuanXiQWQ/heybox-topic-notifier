@@ -34,8 +34,9 @@ addEventListener('pageshow', () => {
  * 自动保存全站提醒规则，按编辑顺序提交有效的设置。
  * @param {HTMLFormElement} form 管理员规则表单。
  * @param {() => Promise<void>} refresh 保存后刷新当前提醒。
+ * @param {() => Promise<void>} start 在当前面板启动验证。
  */
-function initVerificationSettings(form, refresh) {
+function initVerificationSettings(form, refresh, start) {
   const fields = form.elements;
   const status = form.querySelector('[data-autosave-status]');
   const mode = form.querySelector('[data-mode]');
@@ -142,20 +143,24 @@ function initVerificationSettings(form, refresh) {
   form.addEventListener('change', schedule);
 
   /**
-   * 保留同源链接导航，在离开前提交编辑。
+   * 保存编辑后再导航。验证卡片在当前面板启动，重复点击不会重建页面或抢占会话。
    * @param {MouseEvent} event 页面点击。
    * @return {Promise<void>} 保存完成后才打开目标。
    */
   async function guardLink(event) {
     if (form.hidden || event.defaultPrevented || event.button !== 0 ||
-        event.metaKey || event.ctrlKey || event.shiftKey || event.altKey ||
-        (!pending && snapshot() === saved)) return;
+        event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
     if (!link || link.hasAttribute('download') ||
         (link.target && link.target !== '_self') || link.origin !== location.origin) return;
+    const verify = link.hasAttribute('data-verify-link');
+    const dirty = pending || snapshot() !== saved;
+    if (!verify && !dirty) return;
     event.preventDefault();
     const revision = ++navigationRevision;
-    if (await flush() && revision === navigationRevision) location.assign(link.href);
+    if ((dirty && !await flush()) || revision !== navigationRevision) return;
+    if (verify) await start();
+    else location.assign(link.href);
   }
 
   /**
@@ -197,13 +202,13 @@ function initVerification(root) {
   const message = root.querySelector('[data-verification-status]');
   const csrfToken = rules.elements.csrfToken.value;
   let active, timer, checking = false;
-  initVerificationSettings(rules, refresh);
+  initVerificationSettings(rules, refresh, start);
   const panel = root.closest('[data-admin-remaining]');
   /**
    * 授权结束后收起敏感内容，并在独立页面重新验证。
    */
   function lockPanel() {
-    const verify = new URLSearchParams(location.search).get('verify');
+    const verify = active?.id || new URLSearchParams(location.search).get('verify');
     rules.hidden = true;
     if (panel) panel.hidden = true;
     location.replace('/admin/unlock' + (verify ? '?verify=' + encodeURIComponent(verify) : ''));
@@ -250,7 +255,7 @@ function initVerification(root) {
     clearTimeout(timer);
     view.hidden = true;
     canvas.getContext('2d').clearRect(0, 0, 960, 720);
-    if (old?.node) void send(old, 'stop').catch(() => {});
+    if (old) void send(old, 'stop').catch(() => {});
     feedback(text);
     if (location.search.includes('verify=')) history.replaceState(null, '', '/admin');
   }
@@ -306,7 +311,7 @@ function initVerification(root) {
       bitmap.close();
     } catch { if (active === session) stop(root.dataset.error); }
   }
-  /** @return {Promise<void>} 通知和卡片共用同一入口。 */
+  /** @return {Promise<void>} 通知和卡片共用同一入口，启动期间保留当前标签页的会话。 */
   async function start() {
     if (active || card.hidden) return;
     const session = {id: card.dataset.incident, tab: crypto.randomUUID(), node: '', queue: Promise.resolve()};
@@ -314,8 +319,14 @@ function initVerification(root) {
     feedback(root.dataset.loading);
     try {
       const response = await send(session, 'start');
-      if (response.status === 410) { stop(root.dataset.ended); await refresh(); return; }
-      if (!response.ok) throw new Error();
+      if (!response.ok) {
+        if (active !== session) return;
+        // 明确被拒绝的启动没有取得节点，授权是否到期由只读状态请求复核。
+        if (response.status < 500) active = undefined;
+        stop(response.status === 410 ? root.dataset.ended : root.dataset.error + ' (HTTP ' + response.status + ')');
+        if (response.status === 403 || response.status === 410) await refresh();
+        return;
+      }
       session.node = (await response.json()).node;
       if (active !== session) { await send(session, 'stop'); return; }
       feedback('');
