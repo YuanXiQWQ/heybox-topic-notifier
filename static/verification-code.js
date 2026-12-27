@@ -12,7 +12,7 @@
    * @return {boolean} 格式与本表单声明的位数是否匹配。
    */
   function complete(input) {
-    if (input.type !== 'text' || input.autocomplete !== 'one-time-code') return false;
+    if (input.type !== 'text' || input.getAttribute('autocomplete') !== 'one-time-code') return false;
     if (input.matches('[data-mfa-recovery-code-input], [data-reauth-recovery-code-form] input[name="code"]')) {
       return /^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{12}$/.test(input.value.replace(/[-\s]/g, '').toUpperCase());
     }
@@ -26,8 +26,9 @@
    */
   function schedule(event) {
     const input = event.target;
+    // 部分 Android WebView 会把不认识的自动填充类型映射为空字符串，直接核对页面声明。
     if (!(input instanceof HTMLInputElement) || input.type !== 'text' ||
-        input.autocomplete !== 'one-time-code' || !input.form) return;
+        input.getAttribute('autocomplete') !== 'one-time-code' || !input.form) return;
     const form = input.form;
     clearTimeout(timers.get(form));
     if ((event instanceof InputEvent && event.isComposing) || !complete(input)) return;

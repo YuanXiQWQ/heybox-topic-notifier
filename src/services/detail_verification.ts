@@ -159,26 +159,32 @@ export function sdkVerification(
     }
     owner.idle = Date.now() + 45000;
     if (command.op === "frame") owner.busy = true;
+    // 浏览器关闭可能耗时，迟到的启动或截图响应不能覆盖随后建立的会话。
+    if (command.op === "stop") current = undefined;
     try {
       const response = await privateRequest(
         browser,
         command,
         command.op === "start" ? challenge.appId : undefined,
       );
+      if (command.op !== "stop" && current !== owner) {
+        await response.body?.cancel();
+        return new Response(null, { status: 409 });
+      }
       if (!response.ok) {
         await response.body?.cancel();
-        current = undefined;
+        if (current === owner) current = undefined;
         return new Response(null, {
           status: response.status === 409 ? 409 : 503,
         });
       }
-      if (command.op === "stop") current = undefined;
       if (
         response.headers.get("content-type") === "image/png" &&
         command.op === "frame"
       ) return response;
       const data = JSON.parse(await readLimited(response.body, 8192));
       if (command.op === "frame" && data.proof) {
+        if (current !== owner) return new Response(null, { status: 409 });
         current = undefined;
         const result = await confirm({
           challengeId: owner.id,
@@ -194,6 +200,11 @@ export function sdkVerification(
       return Response.json({ ready: true });
     } catch {
       if (current === owner) current = undefined;
+      if (command.op === "start") {
+        // 超时只代表本次请求结束，隔离浏览器仍可能正在启动。
+        await privateRequest(browser, { op: "stop", session: owner.session })
+          .then((r) => r.body?.cancel()).catch(() => {});
+      }
       return new Response(null, { status: 503 });
     } finally {
       owner.busy = false;

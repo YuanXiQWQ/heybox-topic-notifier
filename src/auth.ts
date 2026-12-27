@@ -3665,7 +3665,7 @@ function renderAuthPage(options: {
     <link rel="icon" href="/favicon.ico" type="image/png">
     <link rel="stylesheet" href="/static/app.css?v=20261119-examples">
     <script src="/static/app-compat.js" defer></script>
-    <script src="/static/verification-code.js" defer></script>
+    <script src="/static/verification-code.js?v=20261226-webview" defer></script>
     <script src="/static/theme-compat.js" defer></script>
     <script src="/static/tooltip.js" defer></script>
     ${
@@ -4549,7 +4549,7 @@ function renderMfaPage(options: {
     <link rel="icon" href="/favicon.ico" type="image/png">
     <link rel="stylesheet" href="/static/app.css?v=20261119-examples">
     <script src="/static/app-compat.js" defer></script>
-    <script src="/static/verification-code.js" defer></script>
+    <script src="/static/verification-code.js?v=20261226-webview" defer></script>
     <script src="/static/theme-compat.js" defer></script>
     <script src="/static/tooltip.js" defer></script>
     <style>

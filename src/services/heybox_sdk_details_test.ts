@@ -441,3 +441,59 @@ Deno.test("隔离会话绑定原节点与挑战，只接受受限输入，回执
   assertEquals(f.options.captcha.read(), null);
   assertEquals(sdk.detailRetryAfter(), 0);
 });
+
+Deno.test("验证启动途中退出只释放当前标签页，迟到响应不能撤销新会话", async () => {
+  const { sdkVerification } = await import("./detail_verification.ts");
+  const { controlVerification } = await import("../admin_verification.ts");
+  const { defaultAlert } = await import("./detail_alert.ts");
+  const { createTursoStorage } = await import("../storage/turso.ts");
+  const { MemorySqlClient } = await import("../storage/sqlite_test_helpers.ts");
+  const { defaultAppSettingsFromEnv } = await import("./default_settings.ts");
+  const client = new MemorySqlClient();
+  try {
+    const store = createTursoStorage(defaultAppSettingsFromEnv(), { client }).administration!;
+    const id = crypto.randomUUID();
+    await store.writeAlert({
+      ...defaultAlert(), version: 1,
+      incident: { id, since: 0, count: 1, nodes: ["oracle"], sent: [], round: "" },
+    });
+    const f = fixture();
+    f.status("show_captcha");
+    const sdk = createHostedSdkDetails(f.options);
+    await sdk.getPostDetails(post);
+    const entered = Promise.withResolvers<void>();
+    const delayed = Promise.withResolvers<Response>();
+    let first = true;
+    const verify = sdkVerification(f.options.captcha, sdk.confirmCaptcha, {
+      url: "http://127.0.0.1:28794", local: true, token: crypto.randomUUID(),
+      fetchFn: (_url, init) => {
+        if (first && JSON.parse(String(init?.body)).op === "start") {
+          first = false;
+          entered.resolve();
+          return delayed.promise;
+        }
+        return Promise.resolve(Response.json({ ready: true }));
+      },
+    });
+    const nodes = new Map([["oracle", verify]]);
+    /**
+     * @param {string} op 验证操作。
+     * @param {string} tab 当前标签页。
+     * @return {Promise<Response>} 使用同一管理员授权的控制响应。
+     */
+    const send = (op: string, tab: string) =>
+      controlVerification(store, nodes, { id, tab, op, node: op === "frame" ? "oracle" : "" }, "grant");
+    const a = crypto.randomUUID(), b = crypto.randomUUID();
+    const start = send("start", a);
+    await entered.promise;
+    assertEquals((await send("stop", b)).status, 409);
+    assertEquals((await send("stop", a)).status, 200);
+    assertEquals((await send("start", b)).status, 200);
+    delayed.resolve(new Response(null, { status: 503 }));
+    assertEquals((await start).status, 409);
+    assertEquals((await send("frame", b)).status, 200);
+    assertEquals((await send("stop", b)).status, 200);
+  } finally {
+    client.close();
+  }
+});

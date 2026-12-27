@@ -93,12 +93,22 @@ export async function controlVerification(
     return new Response(null, { status: 400 });
   }
   let busy = false;
+  // 页面在启动应答前离开时尚无节点名，只允许各节点释放与该授权、标签页和事件完全匹配的会话。
+  const cancelStart = op === "stop" && form.node === "";
   for (const [name, forward] of nodes) {
     if (op !== "stop" && !i?.nodes.includes(name)) continue;
-    if (op !== "start" && name !== form.node) continue;
+    if (op !== "start" && !cancelStart && name !== form.node) continue;
     try {
       const response = await forward(command);
       if (!response.ok) {
+        if (op === "start") {
+          console.warn(
+            JSON.stringify({
+              event: "verification_start_failed",
+              status: response.status,
+            }),
+          );
+        }
         busy ||= response.status === 409;
         continue;
       }
@@ -125,7 +135,13 @@ export async function controlVerification(
         return Response.json({ accepted: true });
       }
       return Response.json({ ready: result.ready === true });
-    } catch { /* 尝试同一事件中的其它可验证出口。 */ }
+    } catch {
+      if (op === "start") {
+        console.warn(
+          JSON.stringify({ event: "verification_start_unreachable" }),
+        );
+      }
+    }
   }
   return new Response(null, { status: busy ? 409 : 503 });
 }

@@ -122,7 +122,14 @@ const server = Deno.serve({
     current = s;
     try {
       await launch(s, data.appId);
-    } catch {
+    } catch (error) {
+      if (current === s) {
+        console.warn(JSON.stringify({
+          event: "verification_browser_start_failed",
+          stage: s.browser ? "page" : "browser",
+          timeout: error instanceof Error && error.name === "TimeoutError",
+        }));
+      }
       await close(s);
       return new Response(null, { status: 503 });
     }
